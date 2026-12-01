@@ -41,6 +41,15 @@ Results land in
 `~/yocto/bitbake-builds/beta-os/build/tmp/deploy/images/raspberrypi5/`
 (`beta-image-raspberrypi5.rootfs.wic.bz2` + `.wic.bmap` for flashing).
 
+A cold build of the full image is long (many hours on 6 cores) and large. For
+that, run it detached so it does not depend on your shell, and save disk with
+the `rm-work` fragment:
+
+```sh
+BB_CMD=bitbake-config-build tools/bb enable-fragment meta-beta/beta/rm-work
+BETA_DETACH=1 tools/bb -k beta-image        # follow: podman logs -f beta-build
+```
+
 Environment variables understood by the helper scripts:
 
 | Variable | Default | Meaning |
@@ -49,6 +58,7 @@ Environment variables understood by the helper scripts:
 | `DL_DIR` | `$YOCTO_ROOT/downloads` | source download cache (shared between builds) |
 | `SSTATE_DIR` | `$YOCTO_ROOT/sstate-cache` | shared state cache |
 | `BETA_SETUP` | `beta-os` | which bitbake-setup directory `tools/bb` uses |
+| `BETA_DETACH` | unset | `1` = run the container in the background (`beta-build`) |
 | `BB_CMD` | `bitbake` | run another tool, e.g. `BB_CMD=bitbake-layers tools/bb show-layers` |
 
 `tools/in-container.sh <cmd>` runs any command in the container, e.g. a shell:

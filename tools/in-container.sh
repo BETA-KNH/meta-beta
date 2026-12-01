@@ -14,6 +14,15 @@ mkdir -p "$YOCTO_ROOT/downloads" "$YOCTO_ROOT/sstate-cache" "$YOCTO_ROOT/home"
 tty_args=()
 [ -t 0 ] && [ -t 1 ] && tty_args=(-it)
 
+# BETA_DETACH=1 runs the container in the background (survives the calling
+# shell; follow with "podman logs -f beta-build"). Long builds should use this:
+# a foreground "podman run" owns the container's network, so killing it breaks
+# downloads even though the container keeps running.
+run_args=(--rm "${tty_args[@]}")
+if [ "${BETA_DETACH:-}" = 1 ]; then
+    run_args=(-d --replace --name "${BETA_CONTAINER_NAME:-beta-build}")
+fi
+
 # Pass selected variables through only when they are set.
 env_args=()
 for v in BETA_SETUP BB_CMD; do
@@ -21,7 +30,7 @@ for v in BETA_SETUP BB_CMD; do
 done
 
 # seccomp=unconfined: bitbake needs user/network namespaces for sandboxed tasks.
-exec podman run --rm "${tty_args[@]}" \
+exec podman run "${run_args[@]}" \
     --userns=keep-id --user "$(id -u):$(id -g)" \
     --security-opt seccomp=unconfined \
     -e HOME="$YOCTO_ROOT/home" \
