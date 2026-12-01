@@ -7,3 +7,4 @@ rauc-prod.*
 # Local build artefacts / credentials
 files/rauc-keys/*.pem
 recipes-core/networking/files/*.nmconnection
+recipes-networking/beta-netd/files/ap-salt

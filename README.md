@@ -89,6 +89,21 @@ BB_CMD=bitbake-config-build tools/bb enable-fragment core/yocto/root-login-with-
 (For a passwordless root login during development; `beta-image` otherwise sets
 a root password hash via `extrausers`.)
 
+## Tests
+
+Pure-Python logic of the network daemon is unit tested without a build:
+
+```sh
+python3 -m unittest discover -s tests
+```
+
+## Network provisioning and offline updates
+
+`beta-netd` (see [docs/spec-network-and-updates.md](docs/spec-network-and-updates.md))
+raises a per-device WPA2 hotspot when no known WiFi is reachable, serves a small
+web UI at `http://10.42.0.1/` to add WiFi networks and upload RAUC bundles, and
+a udev rule installs `*.raucb` bundles found on USB sticks.
+
 ## Files not tracked in git
 
 * **RAUC signing keys** in `files/rauc-keys/` (`*.pem` is gitignored).
@@ -103,6 +118,10 @@ a root password hash via `extrausers`.)
   devices once so they trust the new CA. The example keys shipped in
   meta-rauc-community are public: use them only for throw-away test bundles,
   never for devices you care about.
+
+* **Hotspot salt** `recipes-networking/beta-netd/files/ap-salt` (gitignored):
+  private secret mixed into the per-device hotspot password. Without it a
+  public default is used.
 
 * **WiFi profiles** in `recipes-core/networking/files/*.nmconnection`
   (gitignored, contain passwords). Every profile found there is installed into

@@ -1,0 +1,2 @@
+# Offer update installation from USB mass storage partitions.
+ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", ENV{ID_BUS}=="usb", ENV{ID_FS_USAGE}=="filesystem", TAG+="systemd", ENV{SYSTEMD_WANTS}+="beta-usb-update@%k.service"

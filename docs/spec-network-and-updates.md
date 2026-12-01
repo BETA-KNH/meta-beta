@@ -1,7 +1,10 @@
 # Spec: robot-hosted network, WiFi provisioning and offline updates
 
-Status: **planned** (to be implemented after the first successful wrynose
-`beta-image` build). Target: CM5 without Ethernet; WiFi is the only link.
+Status: **implemented, untested on hardware** (branch
+`feature/network-provisioning`): recipe `beta-netd`, `packagegroup-beta-network`,
+persistent NetworkManager profiles. Logic is unit tested
+(`python3 -m unittest discover -s tests`); everything radio-related must be
+validated on a real CM5. Target: CM5 without Ethernet; WiFi is the only link.
 
 ## Problem
 
@@ -56,3 +59,38 @@ Status: **planned** (to be implemented after the first successful wrynose
   is needed on the carrier board.
 * Provide a connector for an external WiFi antenna and a USB port reachable
   for update sticks / USB-Ethernet adapters.
+
+## Implementation map
+
+| Piece | Where |
+|---|---|
+| Daemon, HTTP API, policy | `recipes-networking/beta-netd/files/beta_netd.py` (installed as `/usr/sbin/beta-netd`) |
+| Web UI (offline, no external assets) | `.../files/index.html` -> `/usr/share/beta-netd/` |
+| Config | `/etc/beta-netd.conf` (`mode`, `country`, `grace_s`, `idle_off_s`, `allow_lan`, ...) |
+| USB update | `90-beta-usb-update.rules` -> `beta-usb-update@<part>.service` -> `/usr/libexec/beta-usb-update` |
+| Persistent WiFi profiles | `networkmanager_%.bbappend`: `/etc/NetworkManager/system-connections` -> `/data/NetworkManager/system-connections`; baked-in profiles in `/usr/lib/NetworkManager/system-connections` |
+| Regulatory domain | `iw reg set <country>` at daemon start + `wireless-regdb-static` |
+| Tests | `tests/test_beta_netd.py` |
+
+Behaviour notes:
+
+* `beta-netd credentials` prints the hotspot SSID/password of a robot (for a
+  label); `beta-netd hotspot-on` asks the running daemon to raise the hotspot
+  while the robot is on a network.
+* Hotspot password = base32(sha256(`salt:serial`))[:12]. Put a private salt in
+  `recipes-networking/beta-netd/files/ap-salt` (gitignored) for production;
+  without it a public default is used (build prints a warning).
+* The API is reachable from the hotspot subnet and loopback only
+  (`allow_lan = true` to change). Uploaded bundles are only accepted by RAUC if
+  signed for the keyring on the device. Uploads need free space on `/data`
+  (the data partition is grown by `rauc-grow-data-part`).
+* In `apsta` mode a failed virtual-interface bring-up automatically degrades
+  to `fallback` mode.
+
+## To verify on hardware
+
+* `iw dev wlan0 interface add uap0 type __ap` works on the CM5 module and the
+  hotspot starts while `wlan0` is associated; hotspot follows the STA channel.
+* NetworkManager picks up profiles from `/usr/lib/NetworkManager/system-connections`
+  and the `/data` redirect survives an A/B switch.
+* USB stick with a signed `*.raucb` installs and reboots.

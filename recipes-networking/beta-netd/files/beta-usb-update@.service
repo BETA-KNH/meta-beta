@@ -1,0 +1,10 @@
+[Unit]
+Description=Install RAUC bundle from USB device %I
+After=rauc.service
+Wants=rauc.service
+ConditionPathExists=/dev/%I
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/beta-usb-update %I
+TimeoutStartSec=30min

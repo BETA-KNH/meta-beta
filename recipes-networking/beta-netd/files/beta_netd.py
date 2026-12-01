@@ -1,0 +1,654 @@
+#!/usr/bin/env python3
+"""beta-netd: robot-hosted hotspot, WiFi provisioning and update upload.
+
+Policy
+------
+* After boot, NetworkManager gets ``grace_s`` seconds to join a known network.
+* No network: the robot raises its own hotspot (WPA2, per-device SSID/password)
+  and keeps it up.
+* Joined to a network: the hotspot may be raised on demand and is shut down
+  again after ``idle_off_s`` seconds without a connected client.
+* ``mode = apsta``: hotspot lives on a virtual interface next to ``wlan0``
+  (both share one radio and therefore one channel). If it cannot be brought
+  up, the daemon degrades to ``mode = fallback`` (hotspot on ``wlan0`` only
+  while no network is joined).
+
+A small HTTP API/UI (only reachable from the hotspot subnet unless
+``allow_lan`` is set) lists networks, adds WiFi profiles and accepts RAUC
+bundles. Everything talks to NetworkManager through ``nmcli``.
+"""
+
+import argparse
+import base64
+import configparser
+import hashlib
+import ipaddress
+import json
+import logging
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+log = logging.getLogger("beta-netd")
+
+HOTSPOT_CON = "beta-hotspot"
+DEFAULT_CONFIG = "/etc/beta-netd.conf"
+
+DEFAULTS = {
+    "mode": "apsta",              # apsta | fallback
+    "country": "PL",
+    "sta_iface": "wlan0",
+    "ap_iface": "uap0",           # virtual interface used in apsta mode
+    "ap_address": "10.42.0.1",
+    "ap_band": "bg",              # fallback mode only; empty = let NM choose
+    "ssid_prefix": "beta-robot",
+    "salt_file": "/etc/beta-netd/salt",
+    "grace_s": "60",
+    "lost_s": "30",
+    "idle_off_s": "300",
+    "retry_s": "180",
+    "retry_wait_s": "30",
+    "poll_s": "5",
+    "http_port": "80",
+    "allow_lan": "false",
+    "ui_file": "/usr/share/beta-netd/index.html",
+    "upload_dir": "/data/beta-update",
+    "request_file": "/run/beta-netd/request-hotspot",
+    "reboot_after_update": "true",
+}
+
+
+# --------------------------------------------------------------------------
+# pure helpers (unit tested)
+# --------------------------------------------------------------------------
+
+def split_terse(line):
+    """Split one line of ``nmcli -t`` output, honouring ``\\:`` and ``\\\\``."""
+    fields, cur, esc = [], [], False
+    for ch in line:
+        if esc:
+            cur.append(ch)
+            esc = False
+        elif ch == "\\":
+            esc = True
+        elif ch == ":":
+            fields.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+    fields.append("".join(cur))
+    return fields
+
+
+def parse_scan(output):
+    """Parse ``nmcli -t -f SSID,SIGNAL,SECURITY dev wifi list`` output."""
+    best = {}
+    for line in output.splitlines():
+        if not line.strip():
+            continue
+        fields = split_terse(line)
+        if len(fields) < 3 or not fields[0]:
+            continue
+        ssid, signal, security = fields[0], fields[1], fields[2]
+        try:
+            sig = int(signal)
+        except ValueError:
+            sig = 0
+        sec = "open" if security in ("", "--") else security
+        cur = best.get(ssid)
+        if cur is None or sig > cur["signal"]:
+            best[ssid] = {"ssid": ssid, "signal": sig, "security": sec}
+    return sorted(best.values(), key=lambda n: (-n["signal"], n["ssid"]))
+
+
+def key_mgmt_for(security):
+    """Pick the NetworkManager key-mgmt for an nmcli SECURITY string."""
+    sec = security or ""
+    if sec in ("", "open"):
+        return None
+    if "WPA3" in sec and "WPA2" not in sec and "WPA1" not in sec:
+        return "sae"
+    return "wpa-psk"
+
+
+def parse_device_status(output):
+    """Parse ``nmcli -t -f DEVICE,STATE,CONNECTION device status``."""
+    devices = {}
+    for line in output.splitlines():
+        fields = split_terse(line)
+        if len(fields) >= 3 and fields[0]:
+            devices[fields[0]] = {"state": fields[1], "connection": fields[2]}
+    return devices
+
+
+def count_stations(station_dump):
+    """Number of associated clients in ``iw dev X station dump`` output."""
+    return sum(1 for line in station_dump.splitlines() if line.startswith("Station "))
+
+
+def ap_credentials(serial, salt, prefix="beta-robot"):
+    """Per-device hotspot SSID and password derived from serial and salt.
+
+    Unique per robot, but only as secret as ``salt``: use a private salt for
+    production builds (see recipe).
+    """
+    suffix = "".join(c for c in serial if c.isalnum())[-4:].upper() or "0000"
+    digest = hashlib.sha256(f"{salt}:{serial}".encode()).digest()
+    password = base64.b32encode(digest).decode().rstrip("=")[:12].lower()
+    return f"{prefix}-{suffix}", password
+
+
+def find_bundle(root):
+    """Newest ``*.raucb`` in ``root`` or ``root/beta-update`` (by name)."""
+    root = Path(root)
+    candidates = []
+    for d in (root, root / "beta-update"):
+        if d.is_dir():
+            candidates += [p for p in d.glob("*.raucb") if p.is_file()]
+    return sorted(candidates, key=lambda p: p.name)[-1] if candidates else None
+
+
+def client_allowed(addr, ap_subnet, allow_lan=False):
+    """Only loopback and the hotspot subnet may use the API by default."""
+    if allow_lan:
+        return True
+    try:
+        ip = ipaddress.ip_address(addr)
+    except ValueError:
+        return False
+    return ip.is_loopback or ip in ipaddress.ip_network(ap_subnet, strict=False)
+
+
+def read_serial():
+    try:
+        raw = Path("/sys/firmware/devicetree/base/serial-number").read_bytes()
+        value = raw.rstrip(b"\0").decode().strip()
+        if value:
+            return value
+    except OSError:
+        pass
+    try:
+        for line in Path("/proc/cpuinfo").read_text().splitlines():
+            if line.startswith("Serial"):
+                return line.split(":", 1)[1].strip()
+    except OSError:
+        pass
+    return "unknown"
+
+
+def run(cmd, timeout=30):
+    log.debug("run: %s", " ".join(cmd))
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return 127, "", str(exc)
+    return p.returncode, p.stdout, p.stderr
+
+
+class Config:
+    def __init__(self, path=None):
+        parser = configparser.ConfigParser()
+        parser["netd"] = DEFAULTS
+        if path and os.path.exists(path):
+            parser.read(path)
+        s = parser["netd"]
+        self.mode = s["mode"]
+        self.country = s["country"]
+        self.sta_iface = s["sta_iface"]
+        self.ap_iface = s["ap_iface"]
+        self.ap_address = s["ap_address"]
+        self.ap_band = s["ap_band"]
+        self.ssid_prefix = s["ssid_prefix"]
+        self.salt_file = s["salt_file"]
+        self.grace_s = s.getfloat("grace_s")
+        self.lost_s = s.getfloat("lost_s")
+        self.idle_off_s = s.getfloat("idle_off_s")
+        self.retry_s = s.getfloat("retry_s")
+        self.retry_wait_s = s.getfloat("retry_wait_s")
+        self.poll_s = s.getfloat("poll_s")
+        self.http_port = s.getint("http_port")
+        self.allow_lan = s.getboolean("allow_lan")
+        self.ui_file = s["ui_file"]
+        self.upload_dir = s["upload_dir"]
+        self.request_file = s["request_file"]
+        self.reboot_after_update = s.getboolean("reboot_after_update")
+
+    @property
+    def ap_subnet(self):
+        return f"{self.ap_address}/24"
+
+
+# --------------------------------------------------------------------------
+# daemon
+# --------------------------------------------------------------------------
+
+class Netd:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.mode = cfg.mode
+        self.serial = read_serial()
+        self.ssid, self.password = ap_credentials(
+            self.serial, self._salt(), cfg.ssid_prefix)
+        self.stop = threading.Event()
+        self.lock = threading.RLock()       # serialises radio operations
+        self.job = {"state": "idle", "message": ""}
+        self.update = {"state": "idle", "message": ""}
+        self.boot = time.monotonic()
+        self.last_connected = self.boot
+        self.ap_since = 0.0
+        self.last_client = 0.0
+
+    def _salt(self):
+        try:
+            return Path(self.cfg.salt_file).read_text().strip()
+        except OSError:
+            log.warning("no salt file %s, using built-in default", self.cfg.salt_file)
+            return "beta-robot-default-salt"
+
+    # -- NetworkManager / radio state ------------------------------------
+
+    def devices(self):
+        rc, out, _ = run(["nmcli", "-t", "-f", "DEVICE,STATE,CONNECTION",
+                          "device", "status"])
+        return parse_device_status(out) if rc == 0 else {}
+
+    def sta_connected(self):
+        dev = self.devices().get(self.cfg.sta_iface)
+        return bool(dev and dev["state"] == "connected"
+                    and dev["connection"] != HOTSPOT_CON)
+
+    def sta_info(self):
+        dev = self.devices().get(self.cfg.sta_iface, {})
+        connected = dev.get("state") == "connected" and dev.get("connection") != HOTSPOT_CON
+        info = {"connected": connected, "connection": dev.get("connection", "") if connected else ""}
+        if connected:
+            rc, out, _ = run(["nmcli", "-t", "-g", "IP4.ADDRESS", "device", "show",
+                              self.cfg.sta_iface])
+            info["ip"] = out.strip().splitlines()[0] if rc == 0 and out.strip() else ""
+        return info
+
+    def ap_iface(self):
+        return self.cfg.ap_iface if self.mode == "apsta" else self.cfg.sta_iface
+
+    def ap_is_up(self):
+        dev = self.devices().get(self.ap_iface())
+        return bool(dev and dev["state"] == "connected" and dev["connection"] == HOTSPOT_CON)
+
+    def ap_clients(self):
+        rc, out, _ = run(["iw", "dev", self.ap_iface(), "station", "dump"])
+        return count_stations(out) if rc == 0 else 0
+
+    def scan(self):
+        run(["nmcli", "device", "wifi", "rescan", "ifname", self.cfg.sta_iface], timeout=15)
+        rc, out, _ = run(["nmcli", "-t", "-f", "SSID,SIGNAL,SECURITY", "device", "wifi",
+                          "list", "ifname", self.cfg.sta_iface, "--rescan", "no"])
+        return parse_scan(out) if rc == 0 else []
+
+    def set_regdomain(self):
+        rc, _, err = run(["iw", "reg", "set", self.cfg.country])
+        if rc != 0:
+            log.warning("iw reg set %s failed: %s", self.cfg.country, err.strip())
+
+    # -- hotspot ---------------------------------------------------------
+
+    def _ensure_ap_profile(self):
+        run(["nmcli", "connection", "delete", HOTSPOT_CON])
+        cmd = ["nmcli", "connection", "add", "type", "wifi", "ifname", "*",
+               "con-name", HOTSPOT_CON, "autoconnect", "no", "ssid", self.ssid,
+               "802-11-wireless.mode", "ap",
+               "ipv4.method", "shared", "ipv4.addresses", self.cfg.ap_subnet,
+               "ipv6.method", "ignore",
+               "wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", self.password]
+        if self.mode == "fallback" and self.cfg.ap_band:
+            cmd += ["802-11-wireless.band", self.cfg.ap_band]
+        rc, _, err = run(cmd)
+        if rc != 0:
+            raise RuntimeError(f"cannot create hotspot profile: {err.strip()}")
+
+    def bring_up_ap(self):
+        with self.lock:
+            log.info("bringing up hotspot %s (mode=%s)", self.ssid, self.mode)
+            try:
+                self._ensure_ap_profile()
+                if self.mode == "apsta":
+                    rc, _, _ = run(["ip", "link", "show", self.cfg.ap_iface])
+                    if rc != 0:
+                        rc, _, err = run(["iw", "dev", self.cfg.sta_iface, "interface", "add",
+                                          self.cfg.ap_iface, "type", "__ap"])
+                        if rc != 0:
+                            raise RuntimeError(f"cannot create {self.cfg.ap_iface}: {err.strip()}")
+                rc, _, err = run(["nmcli", "connection", "up", HOTSPOT_CON, "ifname",
+                                  self.ap_iface()], timeout=45)
+                if rc != 0:
+                    raise RuntimeError(err.strip())
+            except RuntimeError as exc:
+                log.error("hotspot failed: %s", exc)
+                if self.mode == "apsta":
+                    log.warning("degrading to fallback mode (hotspot on %s only)",
+                                self.cfg.sta_iface)
+                    self.mode = "fallback"
+                    if not self.sta_connected():
+                        return self.bring_up_ap()
+                return False
+            now = time.monotonic()
+            self.ap_since = self.last_client = now
+            return True
+
+    def tear_down_ap(self):
+        with self.lock:
+            log.info("shutting down hotspot")
+            run(["nmcli", "connection", "down", HOTSPOT_CON])
+            if self.mode == "apsta":
+                run(["iw", "dev", self.cfg.ap_iface, "del"])
+
+    def _retry_sta(self):
+        """Fallback mode: drop the hotspot briefly and let NM rejoin a network."""
+        log.info("no client on hotspot, retrying known networks")
+        self.tear_down_ap()
+        deadline = time.monotonic() + self.cfg.retry_wait_s
+        while time.monotonic() < deadline and not self.stop.is_set():
+            if self.sta_connected():
+                return
+            self.stop.wait(2)
+        self.bring_up_ap()
+
+    # -- provisioning jobs ---------------------------------------------------
+
+    def connect_async(self, ssid, password, security, hidden=False):
+        if self.job["state"] == "running":
+            return False
+        self.job = {"state": "running", "message": f"connecting to {ssid}"}
+        threading.Thread(target=self._connect, args=(ssid, password, security, hidden),
+                         daemon=True).start()
+        return True
+
+    def _connect(self, ssid, password, security, hidden):
+        name = f"beta-{ssid}"[:60]
+        with self.lock:
+            had_ap = self.ap_is_up()
+            if had_ap and self.mode == "fallback":
+                self.tear_down_ap()      # same radio: the client is dropped here
+            run(["nmcli", "connection", "delete", name])
+            cmd = ["nmcli", "connection", "add", "type", "wifi", "ifname", self.cfg.sta_iface,
+                   "con-name", name, "ssid", ssid, "connection.autoconnect", "yes",
+                   "connection.autoconnect-retries", "0"]
+            if hidden:
+                cmd += ["802-11-wireless.hidden", "yes"]
+            kmgmt = key_mgmt_for(security) if password or security else None
+            if password and kmgmt is None:
+                kmgmt = "wpa-psk"
+            if kmgmt:
+                cmd += ["wifi-sec.key-mgmt", kmgmt, "wifi-sec.psk", password or ""]
+            rc, _, err = run(cmd)
+            if rc == 0:
+                rc, _, err = run(["nmcli", "connection", "up", name, "ifname",
+                                  self.cfg.sta_iface], timeout=60)
+            if rc == 0:
+                self.job = {"state": "ok", "message": f"connected to {ssid}"}
+                self.last_connected = time.monotonic()
+                return
+            run(["nmcli", "connection", "delete", name])
+            self.job = {"state": "error", "message": err.strip() or "connection failed"}
+            if had_ap:
+                self.bring_up_ap()
+
+    def forget(self, ssid):
+        rc, _, err = run(["nmcli", "connection", "delete", f"beta-{ssid}"[:60]])
+        return rc == 0, err.strip()
+
+    def known_networks(self):
+        rc, out, _ = run(["nmcli", "-t", "-f", "NAME,TYPE", "connection", "show"])
+        names = []
+        if rc == 0:
+            for line in out.splitlines():
+                f = split_terse(line)
+                if len(f) >= 2 and f[1] == "802-11-wireless" and f[0] != HOTSPOT_CON:
+                    names.append(f[0])
+        return names
+
+    # -- updates -----------------------------------------------------------
+
+    def install_bundle_async(self, path):
+        if self.update["state"] == "running":
+            return False
+        self.update = {"state": "running", "message": "installing"}
+        threading.Thread(target=self._install, args=(path,), daemon=True).start()
+        return True
+
+    def _install(self, path):
+        rc, out, err = run(["rauc", "install", str(path)], timeout=3600)
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        tail = "\n".join((out + err).strip().splitlines()[-5:])
+        if rc == 0:
+            self.update = {"state": "ok", "message": "installed; rebooting" if
+                           self.cfg.reboot_after_update else "installed; reboot to apply"}
+            if self.cfg.reboot_after_update:
+                time.sleep(3)
+                run(["systemctl", "reboot"])
+        else:
+            self.update = {"state": "error", "message": tail or "rauc install failed"}
+
+    def rauc_status(self):
+        rc, out, _ = run(["rauc", "status", "--output-format=json"], timeout=10)
+        if rc != 0:
+            return {}
+        try:
+            data = json.loads(out)
+        except ValueError:
+            return {}
+        return {"booted": data.get("booted"), "compatible": data.get("compatible")}
+
+    # -- policy loop ---------------------------------------------------------
+
+    def take_request(self):
+        try:
+            os.unlink(self.cfg.request_file)
+            return True
+        except OSError:
+            return False
+
+    def tick(self):
+        now = time.monotonic()
+        requested = self.take_request()
+        if self.job["state"] == "running" or self.update["state"] == "running":
+            return
+        connected = self.sta_connected()
+        ap = self.ap_is_up()
+        if connected:
+            self.last_connected = now
+        if not connected:
+            if now - self.boot < self.cfg.grace_s:
+                return
+            if not ap and now - self.last_connected >= self.cfg.lost_s:
+                self.bring_up_ap()
+            elif (ap and self.mode == "fallback" and self.ap_clients() == 0
+                  and now - self.ap_since >= self.cfg.retry_s):
+                self._retry_sta()
+            return
+        if requested and not ap:
+            self.bring_up_ap()
+            return
+        if ap:
+            if self.ap_clients() > 0:
+                self.last_client = now
+            elif now - self.last_client >= self.cfg.idle_off_s:
+                self.tear_down_ap()
+
+    def loop(self):
+        self.set_regdomain()
+        while not self.stop.is_set():
+            try:
+                self.tick()
+            except Exception:       # keep the daemon alive whatever happens
+                log.exception("tick failed")
+            self.stop.wait(self.cfg.poll_s)
+
+    def status(self):
+        return {
+            "serial": self.serial,
+            "hotspot": {"ssid": self.ssid, "up": self.ap_is_up(), "mode": self.mode,
+                        "clients": self.ap_clients() if self.ap_is_up() else 0},
+            "sta": self.sta_info(),
+            "known": self.known_networks(),
+            "job": self.job,
+            "update": self.update,
+            "rauc": self.rauc_status(),
+        }
+
+
+# --------------------------------------------------------------------------
+# HTTP API
+# --------------------------------------------------------------------------
+
+def make_handler(netd):
+    cfg = netd.cfg
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "beta-netd"
+
+        def log_message(self, fmt, *args):
+            log.debug("http: " + fmt, *args)
+
+        def _send(self, code, payload, ctype="application/json"):
+            body = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _allowed(self):
+            if client_allowed(self.client_address[0], cfg.ap_subnet, cfg.allow_lan):
+                return True
+            self._send(403, {"error": "forbidden"})
+            return False
+
+        def _json_body(self):
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > 8192:
+                raise ValueError("body too large")
+            return json.loads(self.rfile.read(length) or b"{}")
+
+        def do_GET(self):
+            if not self._allowed():
+                return
+            if self.path in ("/", "/index.html"):
+                try:
+                    self._send(200, Path(cfg.ui_file).read_bytes(), "text/html; charset=utf-8")
+                except OSError:
+                    self._send(404, {"error": "ui not installed"})
+            elif self.path == "/api/status":
+                self._send(200, netd.status())
+            elif self.path == "/api/networks":
+                self._send(200, {"networks": netd.scan()})
+            else:
+                self._send(404, {"error": "not found"})
+
+        def do_POST(self):
+            if not self._allowed():
+                return
+            try:
+                if self.path == "/api/connect":
+                    req = self._json_body()
+                    ssid = str(req.get("ssid", "")).strip()
+                    if not ssid or len(ssid.encode()) > 32:
+                        return self._send(400, {"error": "invalid ssid"})
+                    password = str(req.get("password", ""))
+                    if password and not 8 <= len(password) <= 63:
+                        return self._send(400, {"error": "password must be 8-63 characters"})
+                    ok = netd.connect_async(ssid, password, str(req.get("security", "")),
+                                            bool(req.get("hidden")))
+                    return self._send(202 if ok else 409,
+                                      {"started": ok, "job": netd.job})
+                if self.path == "/api/forget":
+                    req = self._json_body()
+                    ok, msg = netd.forget(str(req.get("ssid", "")))
+                    return self._send(200 if ok else 400, {"ok": ok, "message": msg})
+                if self.path == "/api/update":
+                    return self._upload()
+            except (ValueError, json.JSONDecodeError) as exc:
+                return self._send(400, {"error": str(exc)})
+            self._send(404, {"error": "not found"})
+
+        def _upload(self):
+            length = int(self.headers.get("Content-Length") or 0)
+            if length <= 0:
+                return self._send(400, {"error": "empty upload"})
+            if netd.update["state"] == "running":
+                return self._send(409, {"error": "update already running"})
+            os.makedirs(cfg.upload_dir, exist_ok=True)
+            free = shutil.disk_usage(cfg.upload_dir).free
+            if length > free - 16 * 1024 * 1024:
+                return self._send(507, {"error": f"not enough space ({free} bytes free)"})
+            path = Path(cfg.upload_dir) / "upload.raucb"
+            remaining = length
+            with open(path, "wb") as fh:
+                while remaining:
+                    chunk = self.rfile.read(min(1 << 20, remaining))
+                    if not chunk:
+                        break
+                    fh.write(chunk)
+                    remaining -= len(chunk)
+            if remaining:
+                path.unlink(missing_ok=True)
+                return self._send(400, {"error": "upload interrupted"})
+            netd.install_bundle_async(path)
+            self._send(202, {"started": True})
+
+    return Handler
+
+
+# --------------------------------------------------------------------------
+# entry point
+# --------------------------------------------------------------------------
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="beta-netd", description=__doc__.split("\n")[0])
+    ap.add_argument("-c", "--config", default=DEFAULT_CONFIG)
+    ap.add_argument("-v", "--verbose", action="store_true")
+    sub = ap.add_subparsers(dest="cmd")
+    sub.add_parser("run", help="run the daemon (default)")
+    sub.add_parser("credentials", help="print this robot's hotspot SSID and password")
+    sub.add_parser("hotspot-on", help="ask the running daemon to raise the hotspot")
+    args = ap.parse_args(argv)
+
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
+                        format="%(levelname)s %(message)s")
+    cfg = Config(args.config)
+    cmd = args.cmd or "run"
+
+    if cmd == "credentials":
+        netd = Netd(cfg)
+        print(f"ssid:     {netd.ssid}\npassword: {netd.password}\nserial:   {netd.serial}")
+        return 0
+    if cmd == "hotspot-on":
+        Path(cfg.request_file).parent.mkdir(parents=True, exist_ok=True)
+        Path(cfg.request_file).touch()
+        print("hotspot requested")
+        return 0
+
+    netd = Netd(cfg)
+    log.info("serial=%s hotspot ssid=%s mode=%s", netd.serial, netd.ssid, netd.mode)
+    httpd = ThreadingHTTPServer(("", cfg.http_port), make_handler(netd))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        netd.loop()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        netd.stop.set()
+        httpd.shutdown()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

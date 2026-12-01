@@ -13,6 +13,7 @@ IMAGE_FEATURES += " \
 IMAGE_INSTALL += " \
     packagegroup-beta-essentials \
     packagegroup-beta-ota \
+    packagegroup-beta-network \
     packagegroup-beta-display \
     packagegroup-beta-python \
     packagegroup-beta-robotics \

@@ -1,0 +1,43 @@
+#!/bin/sh
+# Install a RAUC bundle found on a USB stick. Started by udev through
+# beta-usb-update@<partition>.service. The bundle is looked up as
+# /<*.raucb> or /beta-update/<*.raucb> on the stick; RAUC itself verifies the
+# signature against the installed keyring, so an unsigned bundle is rejected.
+set -u
+
+dev="/dev/$1"
+mnt="/run/beta-usb-update/$1"
+log() { echo "beta-usb-update: $*"; }
+
+[ -b "$dev" ] || { log "$dev is not a block device"; exit 0; }
+
+# One update at a time, whichever stick triggered it.
+exec 9>/run/beta-usb-update.lock
+flock -n 9 || { log "another update is running"; exit 0; }
+
+mkdir -p "$mnt"
+if ! mount -o ro,nodev,nosuid,noexec "$dev" "$mnt" 2>/dev/null; then
+    log "cannot mount $dev (no usable filesystem), ignoring"
+    rmdir "$mnt" 2>/dev/null
+    exit 0
+fi
+cleanup() { umount "$mnt" 2>/dev/null; rmdir "$mnt" 2>/dev/null; }
+trap cleanup EXIT
+
+bundle=$(ls -1 "$mnt"/beta-update/*.raucb "$mnt"/*.raucb 2>/dev/null | sort | tail -n 1)
+if [ -z "$bundle" ]; then
+    log "no *.raucb on $dev"
+    exit 0
+fi
+
+log "installing $bundle"
+if rauc install "$bundle"; then
+    log "installed, rebooting"
+    sync
+    cleanup
+    trap - EXIT
+    systemctl reboot
+else
+    log "installation FAILED (wrong signature, incompatible bundle or I/O error)"
+    exit 1
+fi

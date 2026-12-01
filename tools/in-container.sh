@@ -14,6 +14,12 @@ mkdir -p "$YOCTO_ROOT/downloads" "$YOCTO_ROOT/sstate-cache" "$YOCTO_ROOT/home"
 tty_args=()
 [ -t 0 ] && [ -t 1 ] && tty_args=(-it)
 
+# Pass selected variables through only when they are set.
+env_args=()
+for v in BETA_SETUP BB_CMD; do
+    [ -n "${!v:-}" ] && env_args+=(-e "$v=${!v}")
+done
+
 # seccomp=unconfined: bitbake needs user/network namespaces for sandboxed tasks.
 exec podman run --rm "${tty_args[@]}" \
     --userns=keep-id --user "$(id -u):$(id -g)" \
@@ -22,6 +28,7 @@ exec podman run --rm "${tty_args[@]}" \
     -e YOCTO_ROOT="$YOCTO_ROOT" \
     -e DL_DIR="${DL_DIR:-$YOCTO_ROOT/downloads}" \
     -e SSTATE_DIR="${SSTATE_DIR:-$YOCTO_ROOT/sstate-cache}" \
+    "${env_args[@]}" \
     -e PATH="$YOCTO_ROOT/bitbake/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
     -v "$YOCTO_ROOT:$YOCTO_ROOT" \
     -v "$LAYER_DIR:$LAYER_DIR" \

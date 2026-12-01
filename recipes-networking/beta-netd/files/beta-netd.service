@@ -1,0 +1,13 @@
+[Unit]
+Description=Beta robot network daemon (hotspot, WiFi provisioning, update upload)
+After=NetworkManager.service
+Wants=NetworkManager.service
+
+[Service]
+ExecStart=/usr/sbin/beta-netd run
+Restart=on-failure
+RestartSec=5
+RuntimeDirectory=beta-netd
+
+[Install]
+WantedBy=multi-user.target
