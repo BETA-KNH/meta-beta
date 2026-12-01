@@ -3,3 +3,7 @@
 # RAUC private keys and production bundles
 *.key.pem
 rauc-prod.*
+
+# Local build artefacts / credentials
+files/rauc-keys/*.pem
+recipes-core/networking/files/*.nmconnection

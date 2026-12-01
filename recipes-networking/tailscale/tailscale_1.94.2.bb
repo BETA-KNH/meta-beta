@@ -12,7 +12,7 @@ SRC_URI = "https://pkgs.tailscale.com/stable/tailscale_${PV}_arm64.tgz;subdir=${
            file://tailscale.conf"
 SRC_URI[sha256sum] = "76300e808c57eb7853090d69c8bd8806e86341862e244183f6611f9105799bba"
 
-S = "${WORKDIR}/${BP}/tailscale_${PV}_arm64"
+S = "${UNPACKDIR}/${BP}/tailscale_${PV}_arm64"
 
 inherit systemd
 
@@ -47,7 +47,7 @@ do_install() {
 
     # Create persistent state directory at boot.
     install -d ${D}${nonarch_libdir}/tmpfiles.d
-    install -m 0644 ${WORKDIR}/tailscale.conf ${D}${nonarch_libdir}/tmpfiles.d/tailscale.conf
+    install -m 0644 ${UNPACKDIR}/tailscale.conf ${D}${nonarch_libdir}/tmpfiles.d/tailscale.conf
 }
 
 FILES:${PN} = " \

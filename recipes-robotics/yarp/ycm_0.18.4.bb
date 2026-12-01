@@ -7,7 +7,6 @@ LIC_FILES_CHKSUM = "file://LICENSE;md5=25ac550c31901bd839c424de413914c9"
 SRC_URI = "git://github.com/robotology/ycm.git;protocol=https;nobranch=1"
 SRCREV = "v${PV}"
 
-S = "${WORKDIR}/git"
 
 inherit cmake
 

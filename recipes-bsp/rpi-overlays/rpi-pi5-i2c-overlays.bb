@@ -11,7 +11,7 @@ SRC_URI = " \
 SRC_URI[i2c2.sha256sum] = "000c55473979abebd6f2168a50d8cca04f9d9038c67d22eaab75d1c15e832c23"
 SRC_URI[i2c3.sha256sum] = "454be8a322ce840483666c5bfd8349df305f0f831d560222fa90ae320370443b"
 
-S = "${WORKDIR}"
+S = "${UNPACKDIR}"
 
 COMPATIBLE_MACHINE = "^rpi$|^raspberrypi.*$"
 
@@ -19,14 +19,14 @@ do_compile[noexec] = "1"
 
 do_install() {
     install -d ${D}${nonarch_base_libdir}/firmware/overlays
-    install -m 0644 ${WORKDIR}/i2c2-pi5.dtbo ${D}${nonarch_base_libdir}/firmware/overlays/
-    install -m 0644 ${WORKDIR}/i2c3-pi5.dtbo ${D}${nonarch_base_libdir}/firmware/overlays/
+    install -m 0644 ${UNPACKDIR}/i2c2-pi5.dtbo ${D}${nonarch_base_libdir}/firmware/overlays/
+    install -m 0644 ${UNPACKDIR}/i2c3-pi5.dtbo ${D}${nonarch_base_libdir}/firmware/overlays/
 }
 
 do_deploy() {
     install -d ${DEPLOYDIR}
-    install -m 0644 ${WORKDIR}/i2c2-pi5.dtbo ${DEPLOYDIR}/
-    install -m 0644 ${WORKDIR}/i2c3-pi5.dtbo ${DEPLOYDIR}/
+    install -m 0644 ${UNPACKDIR}/i2c2-pi5.dtbo ${DEPLOYDIR}/
+    install -m 0644 ${UNPACKDIR}/i2c3-pi5.dtbo ${DEPLOYDIR}/
 }
 
 addtask deploy after do_install

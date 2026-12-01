@@ -16,7 +16,7 @@ do_install:append() {
 
     # Create persistent state directory at boot.
     install -d ${D}${nonarch_libdir}/tmpfiles.d
-    install -m 0644 ${WORKDIR}/flatpak.conf ${D}${nonarch_libdir}/tmpfiles.d/flatpak.conf
+    install -m 0644 ${UNPACKDIR}/flatpak.conf ${D}${nonarch_libdir}/tmpfiles.d/flatpak.conf
 }
 
 FILES:${PN} += " \

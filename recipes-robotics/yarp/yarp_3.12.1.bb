@@ -7,7 +7,6 @@ LIC_FILES_CHKSUM = "file://COPYING;md5=9c7ba123b611bad038b4ef996fe3aae8"
 SRC_URI = "git://github.com/robotology/yarp.git;protocol=https;nobranch=1"
 SRCREV = "v${PV}"
 
-S = "${WORKDIR}/git"
 
 inherit cmake pkgconfig python3native
 

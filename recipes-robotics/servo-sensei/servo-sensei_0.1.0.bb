@@ -8,7 +8,6 @@ LIC_FILES_CHKSUM = "file://LICENSE;md5=86d3f3a95c324c9479bd8986968f4327"
 
 SRC_URI = "git://github.com/BETA-KNH/beta-servo-sensei.git;protocol=https;nobranch=1"
 SRCREV  = "b589932393d72129c2a9f0496c48a8a7f9fafb0f"
-S = "${WORKDIR}/git"
 
 inherit cmake
 

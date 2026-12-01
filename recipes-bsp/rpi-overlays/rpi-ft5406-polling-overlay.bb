@@ -8,27 +8,27 @@ DEPENDS += "dtc-native"
 
 SRC_URI = "file://ft5406-polling-overlay.dts"
 
-S = "${WORKDIR}"
+S = "${UNPACKDIR}"
 
 COMPATIBLE_MACHINE = "^rpi$|^raspberrypi.*$"
 
 
 do_compile() {
     ${STAGING_BINDIR_NATIVE}/dtc -@ -I dts -O dtb \
-        -o ${WORKDIR}/ft5406-polling.dtbo \
-        ${WORKDIR}/ft5406-polling-overlay.dts
+        -o ${B}/ft5406-polling.dtbo \
+        ${UNPACKDIR}/ft5406-polling-overlay.dts
 }
 
 
 do_install() {
     install -d ${D}${nonarch_base_libdir}/firmware/overlays
-    install -m 0644 ${WORKDIR}/ft5406-polling.dtbo ${D}${nonarch_base_libdir}/firmware/overlays/
+    install -m 0644 ${B}/ft5406-polling.dtbo ${D}${nonarch_base_libdir}/firmware/overlays/
 }
 
 
 do_deploy() {
     install -d ${DEPLOYDIR}
-    install -m 0644 ${WORKDIR}/ft5406-polling.dtbo ${DEPLOYDIR}/
+    install -m 0644 ${B}/ft5406-polling.dtbo ${DEPLOYDIR}/
 }
 
 addtask deploy after do_compile

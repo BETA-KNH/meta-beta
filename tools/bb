@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Run bitbake inside the build container with the bitbake-setup build
+# environment sourced.
+#   tools/bb beta-image
+#   BB_CMD=bitbake-layers tools/bb show-layers
+set -euo pipefail
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+exec "$here/in-container.sh" bash -c '
+    args=("$@"); set --
+    . "$YOCTO_ROOT/bitbake-builds/${BETA_SETUP:-beta-os}/build/init-build-env" >/dev/null
+    exec ${BB_CMD:-bitbake} "${args[@]}"' bb "$@"

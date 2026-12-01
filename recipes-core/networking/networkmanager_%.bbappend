@@ -1,8 +1,11 @@
 FILESEXTRAPATHS:prepend := "${THISDIR}/files:"
 
-SRC_URI += "file://my-wifi-dhcp.nmconnection \
-           file://pixel-4627.nmconnection \
-           file://androidapkhg.nmconnection"
+# WiFi connection profiles contain credentials, so *.nmconnection files are
+# gitignored (see README). Every profile present in files/ at parse time is
+# installed; building without any profile is fine.
+BETA_NM_FILES := "${THISDIR}/files"
+NM_PROFILES = "${@' '.join(sorted(f for f in os.listdir(d.getVar('BETA_NM_FILES')) if f.endswith('.nmconnection')))}"
+SRC_URI += "${@' '.join('file://' + f for f in d.getVar('NM_PROFILES').split())}"
 
 # Enable nmtui text interface and systemd integration
 PACKAGECONFIG:append = " nmcli nmtui systemd"
@@ -10,31 +13,29 @@ PACKAGECONFIG:append = " nmcli nmtui systemd"
 do_install:append() {
     # Install globally managed devices config
     install -d ${D}${sysconfdir}/NetworkManager/conf.d
-    cat > ${D}${sysconfdir}/NetworkManager/conf.d/10-globally-managed-devices.conf <<EOF
+    cat > ${D}${sysconfdir}/NetworkManager/conf.d/10-globally-managed-devices.conf <<EOF2
 [keyfile]
 unmanaged-devices=none
-EOF
+EOF2
 
-    # Install WiFi connection profile
+    # Install WiFi connection profiles (NetworkManager requires mode 0600)
     install -d ${D}${sysconfdir}/NetworkManager/system-connections
-    install -m 0600 ${WORKDIR}/my-wifi-dhcp.nmconnection ${D}${sysconfdir}/NetworkManager/system-connections/my-wifi-dhcp.nmconnection
-    install -m 0600 ${WORKDIR}/pixel-4627.nmconnection ${D}${sysconfdir}/NetworkManager/system-connections/pixel-4627.nmconnection
-    install -m 0600 ${WORKDIR}/androidapkhg.nmconnection ${D}${sysconfdir}/NetworkManager/system-connections/androidapkhg.nmconnection
+    for profile in ${NM_PROFILES}; do
+        install -m 0600 ${UNPACKDIR}/$profile ${D}${sysconfdir}/NetworkManager/system-connections/$profile
+    done
 
     # Additional NetworkManager configuration for WiFi stability
-    cat > ${D}${sysconfdir}/NetworkManager/conf.d/20-wifi.conf <<EOF
+    cat > ${D}${sysconfdir}/NetworkManager/conf.d/20-wifi.conf <<EOF2
 [device]
 wifi.scan-rand-mac-address=no
 
 [connection]
 wifi.powersave=2
-EOF
+EOF2
 }
 
 FILES:${PN} += " \
-    ${sysconfdir}/NetworkManager/system-connections/my-wifi-dhcp.nmconnection \
-    ${sysconfdir}/NetworkManager/system-connections/pixel-4627.nmconnection \
-    ${sysconfdir}/NetworkManager/system-connections/androidapkhg.nmconnection \
+    ${sysconfdir}/NetworkManager/system-connections \
     ${sysconfdir}/NetworkManager/conf.d/10-globally-managed-devices.conf \
     ${sysconfdir}/NetworkManager/conf.d/20-wifi.conf \
 "

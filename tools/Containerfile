@@ -1,0 +1,20 @@
+# Build host for meta-beta (Yocto 6.0 "wrynose").
+# Debian 13 (trixie) is a Yocto-supported build host; this keeps builds
+# independent of the developer's distro (e.g. rolling releases with a very
+# new GCC/glibc/Python).
+FROM docker.io/library/debian:trixie-slim
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential chrpath cpio debianutils diffstat file gawk gcc git \
+        iputils-ping libacl1 locales python3 python3-git \
+        python3-jinja2 python3-pexpect python3-pip python3-subunit \
+        python3-venv socat texinfo unzip wget xz-utils zstd lz4 \
+        ca-certificates curl openssh-client rsync less vim-tiny procps \
+        libsdl2-dev xterm bmap-tools \
+    && sed -i 's/^# *en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen \
+    && locale-gen \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
+WORKDIR /work

@@ -1,0 +1,123 @@
+{
+    "version": "1.0",
+    "description": "Beta OS - Raspberry Pi CM5 / Pi 5 humanoid robot image (Yocto 6.0 wrynose, RAUC A/B OTA)",
+    "sources": {
+        "bitbake": {
+            "git-remote": {
+                "uri": "https://git.openembedded.org/bitbake",
+                "branch": "2.18",
+                "rev": "2.18"
+            },
+            "path": "bitbake"
+        },
+        "openembedded-core": {
+            "git-remote": {
+                "uri": "https://git.openembedded.org/openembedded-core",
+                "branch": "wrynose",
+                "rev": "wrynose"
+            },
+            "path": "openembedded-core"
+        },
+        "meta-raspberrypi": {
+            "git-remote": {
+                "uri": "https://git.yoctoproject.org/meta-raspberrypi",
+                "branch": "wrynose",
+                "rev": "wrynose"
+            },
+            "path": "meta-raspberrypi"
+        },
+        "meta-openembedded": {
+            "git-remote": {
+                "uri": "https://git.openembedded.org/meta-openembedded",
+                "branch": "wrynose",
+                "rev": "wrynose"
+            },
+            "path": "meta-openembedded"
+        },
+        "meta-rauc": {
+            "git-remote": {
+                "uri": "https://github.com/rauc/meta-rauc.git",
+                "branch": "wrynose",
+                "rev": "wrynose"
+            },
+            "path": "meta-rauc"
+        },
+        "meta-rauc-community": {
+            "git-remote": {
+                "uri": "https://github.com/rauc/meta-rauc-community.git",
+                "branch": "master",
+                "rev": "master"
+            },
+            "path": "meta-rauc-community"
+        },
+        "meta-qt6": {
+            "git-remote": {
+                "uri": "https://code.qt.io/yocto/meta-qt6.git",
+                "branch": "6.11",
+                "rev": "6.11"
+            },
+            "path": "meta-qt6"
+        },
+        "meta-wayland": {
+            "git-remote": {
+                "uri": "https://codeberg.org/flk/meta-wayland.git",
+                "branch": "wrynose",
+                "rev": "wrynose"
+            },
+            "path": "meta-wayland"
+        },
+        "meta-webkit": {
+            "git-remote": {
+                "uri": "https://github.com/Igalia/meta-webkit.git",
+                "branch": "wrynose",
+                "rev": "wrynose"
+            },
+            "path": "meta-webkit"
+        },
+        "meta-ros": {
+            "git-remote": {
+                "uri": "https://github.com/ros/meta-ros.git",
+                "branch": "wrynose",
+                "rev": "wrynose"
+            },
+            "path": "meta-ros"
+        }
+    },
+    "bitbake-setup": {
+        "configurations": [
+            {
+                "name": "beta-os",
+                "description": "Beta OS image for Raspberry Pi 5 / CM5 (beta-image)",
+                "bb-layers": [
+                    "openembedded-core/meta",
+                    "meta-raspberrypi",
+                    "meta-openembedded/meta-oe",
+                    "meta-openembedded/meta-python",
+                    "meta-openembedded/meta-multimedia",
+                    "meta-openembedded/meta-networking",
+                    "meta-rauc",
+                    "meta-rauc-community/meta-rauc-raspberrypi",
+                    "meta-qt6",
+                    "meta-wayland",
+                    "meta-webkit",
+                    "meta-ros/meta-ros-common",
+                    "meta-ros/meta-ros2",
+                    "meta-ros/meta-ros2-jazzy"
+                ],
+                "bb-layers-file-relative": [
+                    "."
+                ],
+                "bb-env-passthrough-additions": [
+                    "DL_DIR",
+                    "SSTATE_DIR"
+                ],
+                "oe-fragments": [
+                    "machine/raspberrypi5",
+                    "distro/beta-os",
+                    "meta-beta/beta/build-defaults"
+                ],
+                "setup-dir-name": "beta-os"
+            }
+        ]
+    }
+}
