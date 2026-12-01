@@ -5,7 +5,7 @@ LICENSE = "BSD-3-Clause"
 LIC_FILES_CHKSUM = "file://COPYING;md5=9c7ba123b611bad038b4ef996fe3aae8"
 
 SRC_URI = "git://github.com/robotology/yarp.git;protocol=https;nobranch=1"
-SRCREV = "v${PV}"
+SRCREV = "13755bcf2b2d9c6970d23b0a51647aa7701d583a"
 
 
 inherit cmake pkgconfig python3native

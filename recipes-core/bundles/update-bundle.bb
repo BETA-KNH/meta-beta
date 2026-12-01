@@ -1,6 +1,6 @@
 inherit bundle
 
-RAUC_BUNDLE_COMPATIBLE ?= "raspberrypi5"
+RAUC_BUNDLE_COMPATIBLE ?= "${MACHINE}"
 RAUC_BUNDLE_SLOTS ?= "rootfs"
 RAUC_BUNDLE_FORMAT ?= "verity"
 RAUC_SLOT_rootfs ?= "beta-image"

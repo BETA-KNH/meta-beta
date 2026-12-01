@@ -93,19 +93,16 @@ a root password hash via `extrausers`.)
 
 * **RAUC signing keys** in `files/rauc-keys/` (`*.pem` is gitignored).
   `update-bundle` needs `development-1.key.pem` and `development-1.cert.pem`.
-  Generate a development pair with:
+  Devices only accept bundles whose signing certificate chains to the CA
+  tracked in `recipes-core/rauc/files/ca.cert.pem`, so you need the key pair
+  that belongs to that CA. A freshly generated self-signed pair will **not**
+  verify on devices.
 
-  ```sh
-  openssl req -x509 -newkey rsa:4096 -days 3650 -nodes \
-      -keyout files/rauc-keys/development-1.key.pem \
-      -out    files/rauc-keys/development-1.cert.pem \
-      -subj "/CN=beta-rauc-dev"
-  ```
-
-  Devices verify bundles against `recipes-core/rauc/files/ca.cert.pem`
-  (tracked). A freshly generated key will **not** verify against that CA; to
-  produce bundles for existing devices you need the original key, or replace the
-  CA certificate and reflash.
+  If the original key is lost, create a new CA + signing pair (for example
+  with the `openssl-ca` helper from RAUC), replace `ca.cert.pem`, and reflash
+  devices once so they trust the new CA. The example keys shipped in
+  meta-rauc-community are public: use them only for throw-away test bundles,
+  never for devices you care about.
 
 * **WiFi profiles** in `recipes-core/networking/files/*.nmconnection`
   (gitignored, contain passwords). Every profile found there is installed into

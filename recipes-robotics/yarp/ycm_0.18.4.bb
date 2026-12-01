@@ -5,7 +5,7 @@ LICENSE = "BSD-3-Clause"
 LIC_FILES_CHKSUM = "file://LICENSE;md5=25ac550c31901bd839c424de413914c9"
 
 SRC_URI = "git://github.com/robotology/ycm.git;protocol=https;nobranch=1"
-SRCREV = "v${PV}"
+SRCREV = "1d76c2cf9613f652176422d8e3a592cbface72e3"
 
 
 inherit cmake

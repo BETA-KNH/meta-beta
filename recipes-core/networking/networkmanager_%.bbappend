@@ -31,6 +31,9 @@ wifi.scan-rand-mac-address=no
 
 [connection]
 wifi.powersave=2
+# Default is 4 attempts, after which NetworkManager stops trying until the
+# next manual activation. 0 = retry forever, which matters for a headless robot.
+connection.autoconnect-retries=0
 EOF2
 }
 
