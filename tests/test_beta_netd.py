@@ -365,6 +365,34 @@ class Http(unittest.TestCase):
         self.assertFalse(self.netd.begin_receive())
         self.assertEqual(self.req("POST", "/api/update", b"x", self.GOOD)[0], 409)
 
+    def test_upload_deadline(self):
+        self.assertEqual(bn.upload_deadline(1024), 120)
+        self.assertEqual(bn.upload_deadline(64 * 1024 * 1000), 1000)
+
+    def test_unexpected_exception_releases_slot(self):
+        with mock.patch.object(bn.shutil, "disk_usage", side_effect=RuntimeError("boom")):
+            st, _ = self.req("POST", "/api/update", b"x", self.GOOD)
+        self.assertEqual(st, 500)
+        self.assertEqual(self.netd.update["state"], "error")
+        self.assertTrue(self.netd.begin_receive())
+
+    def test_slow_upload_times_out_and_releases_slot(self):
+        with mock.patch.object(bn, "upload_deadline", return_value=-1):
+            st, _ = self.req("POST", "/api/update", b"abc", self.GOOD)
+        self.assertEqual(st, 408)
+        self.assertTrue(self.netd.begin_receive())
+        self.assertEqual(list(Path(self.netd.cfg.upload_dir).glob("upload-*")), [])
+
+    def test_receiving_does_not_block_hotspot_policy(self):
+        n = make_netd()
+        n.boot = n.last_connected = 0
+        n.update = {"state": "receiving", "message": ""}
+        n.sta_connected = mock.Mock(return_value=False)
+        n.ap_is_up = mock.Mock(return_value=False)
+        with mock.patch.object(bn.time, "monotonic", return_value=9999):
+            n.tick()
+        n.bring_up_ap.assert_called_once()
+
     def test_failed_upload_releases_slot(self):
         self.netd.cfg.upload_dir = "/proc/denied/dir"
         st, _ = self.req("POST", "/api/update", b"x", self.GOOD)

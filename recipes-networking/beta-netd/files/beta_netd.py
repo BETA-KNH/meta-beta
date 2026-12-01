@@ -217,6 +217,11 @@ def load_or_create_salt(private_path, data_path):
     return value
 
 
+def upload_deadline(length, min_rate=64 * 1024, floor=120):
+    """Seconds an upload of ``length`` bytes may take (minimum average 64 KiB/s)."""
+    return max(floor, length / min_rate)
+
+
 def read_serial():
     try:
         raw = Path("/sys/firmware/devicetree/base/serial-number").read_bytes()
@@ -520,7 +525,7 @@ class Netd:
     def tick(self):
         now = time.monotonic()
         requested = self.take_request()
-        if self.job["state"] == "running" or self.update["state"] in ("receiving", "running"):
+        if self.job["state"] == "running" or self.update["state"] == "running":
             return
         connected = self.sta_connected()
         ap = self.ap_is_up()
@@ -661,12 +666,16 @@ def make_handler(netd):
             self._send(404, {"error": "not found"})
 
         def _upload(self):
-            length = self._length()
+            try:
+                length = self._length()
+            except ValueError as exc:
+                return self._send(400, {"error": str(exc)})
             if length == 0:
                 return self._send(400, {"error": "empty upload"})
             if not netd.begin_receive():
                 return self._send(409, {"error": "an update is already in progress"})
             path = None
+            handed_off = False
             try:
                 os.makedirs(cfg.upload_dir, mode=0o700, exist_ok=True)
                 free = shutil.disk_usage(cfg.upload_dir).free
@@ -677,24 +686,35 @@ def make_handler(netd):
                 fd, name = tempfile.mkstemp(prefix="upload-", suffix=".raucb",
                                             dir=cfg.upload_dir)
                 path = Path(name)
+                deadline = time.monotonic() + upload_deadline(length)
                 remaining = length
                 with os.fdopen(fd, "wb") as fh:
                     while remaining:
+                        if time.monotonic() > deadline:
+                            raise TimeoutError("upload too slow")
                         chunk = self.rfile.read(min(1 << 20, remaining))
                         if not chunk:
                             break
                         fh.write(chunk)
                         remaining -= len(chunk)
                 if remaining:
-                    path.unlink(missing_ok=True)
-                    netd.abort_receive("upload interrupted")
-                    return self._send(400, {"error": "upload interrupted"})
-            except OSError as exc:
+                    raise ConnectionError("upload interrupted")
+                netd.install_bundle_async(path)
+                handed_off = True
+            except Exception as exc:          # whatever happens, release the slot
+                log.warning("upload failed: %s", exc)
                 if path:
                     path.unlink(missing_ok=True)
                 netd.abort_receive(f"upload failed: {exc}")
-                return self._send(500, {"error": "upload failed"})
-            netd.install_bundle_async(path)
+                try:
+                    code = 408 if isinstance(exc, TimeoutError) else 500
+                    self._send(code, {"error": "upload failed"})
+                except OSError:
+                    pass
+                return
+            finally:
+                if not handed_off and netd.update["state"] == "receiving":
+                    netd.abort_receive("upload aborted")
             self._send(202, {"started": True})
 
     return Handler
