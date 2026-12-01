@@ -87,6 +87,24 @@ Behaviour notes:
 * In `apsta` mode a failed virtual-interface bring-up automatically degrades
   to `fallback` mode.
 
+## Security model of the HTTP API
+
+* Reachable only from the hotspot subnet and loopback (`allow_lan = false`).
+  Anyone on the hotspot already holds the WPA2 password, which is the
+  authentication; the API itself has no login.
+* Anti DNS-rebinding: the `Host` header must be an IP literal or a local name.
+* Anti CSRF: every POST needs the custom header `X-Beta-Request: 1` (forces a
+  CORS preflight that is never granted) and a same-origin `Origin` if sent.
+* Hotspot password: HMAC-style derivation from a secret salt. A private salt
+  baked into the image (`files/ap-salt`) allows labels to be derived from the
+  serial; otherwise a random per-device secret is created on first boot in
+  `/data/beta-netd/salt` (0600). There is never a public default. Read the
+  credentials with `beta-netd credentials`. The SSID shows the last 4 serial
+  characters so robots can be told apart.
+* Uploads: one update at a time (claimed under a lock before any byte is
+  written), unique 0600 temp file, size checked against free space, socket
+  timeouts, `Content-Length` validated. RAUC verifies the bundle signature.
+
 ## To verify on hardware
 
 * `iw dev wlan0 interface add uap0 type __ap` works on the CM5 module and the

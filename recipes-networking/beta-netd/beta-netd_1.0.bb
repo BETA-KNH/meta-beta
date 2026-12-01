@@ -6,8 +6,10 @@ docs/spec-network-and-updates.md."
 LICENSE = "MIT"
 LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda2f7b4f302"
 
-# files/ap-salt is gitignored: a private, per-product secret that makes the
-# per-device hotspot passwords unguessable. Without it a public default is used.
+# files/ap-salt is gitignored: an optional private, per-product secret baked into
+# the image so hotspot passwords can be derived (e.g. for labels) from the serial.
+# Without it every robot generates its own random secret on first boot (kept in
+# /data); read it with "beta-netd credentials".
 BETA_NETD_FILES := "${THISDIR}/files"
 
 SRC_URI = " \
@@ -40,7 +42,7 @@ do_install() {
     if [ -f ${UNPACKDIR}/ap-salt ]; then
         install -m 0600 ${UNPACKDIR}/ap-salt ${D}${sysconfdir}/beta-netd/salt
     else
-        bbwarn "beta-netd: files/ap-salt missing, hotspot passwords derive from a PUBLIC default salt"
+        bbnote "beta-netd: no files/ap-salt, hotspot secret is generated per device on first boot"
     fi
 
     install -d ${D}${systemd_system_unitdir}

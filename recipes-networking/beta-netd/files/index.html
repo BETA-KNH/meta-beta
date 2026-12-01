@@ -65,6 +65,8 @@ const $ = id => document.getElementById(id);
 let chosen = null;
 
 async function api(path, opts) {
+  opts = opts || {};
+  if (opts.method === 'POST') opts.headers = { 'Content-Type': 'application/json', 'X-Beta-Request': '1' };
   const r = await fetch(path, opts);
   let body = {};
   try { body = await r.json(); } catch (e) {}
@@ -130,6 +132,7 @@ $('upload').onclick = () => {
   if (!f) return;
   const xhr = new XMLHttpRequest();
   xhr.open('POST', '/api/update');
+  xhr.setRequestHeader('X-Beta-Request', '1');
   xhr.upload.onprogress = e => { $('progress').hidden = false; $('progress').value = e.loaded / e.total; };
   xhr.onload = () => { $('progress').hidden = true; refresh(); };
   xhr.onerror = () => { $('update').className = 'err'; $('update').textContent = 'Upload failed'; };

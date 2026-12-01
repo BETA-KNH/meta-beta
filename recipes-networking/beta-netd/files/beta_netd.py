@@ -26,9 +26,12 @@ import ipaddress
 import json
 import logging
 import os
+import secrets
 import shutil
+import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -47,7 +50,8 @@ DEFAULTS = {
     "ap_address": "10.42.0.1",
     "ap_band": "bg",              # fallback mode only; empty = let NM choose
     "ssid_prefix": "beta-robot",
-    "salt_file": "/etc/beta-netd/salt",
+    "salt_file": "/etc/beta-netd/salt",            # private salt baked into the image
+    "data_salt_file": "/data/beta-netd/salt",      # random per-device salt, created on first boot
     "grace_s": "60",
     "lost_s": "30",
     "idle_off_s": "300",
@@ -164,6 +168,55 @@ def client_allowed(addr, ap_subnet, allow_lan=False):
     return ip.is_loopback or ip in ipaddress.ip_network(ap_subnet, strict=False)
 
 
+def host_allowed(host_header, names=("localhost",)):
+    """Reject DNS rebinding: the Host header must be an IP literal or a local name."""
+    if not host_header:
+        return False
+    host = host_header.strip()
+    if host.startswith("["):
+        host = host[1:host.find("]")] if "]" in host else host[1:]
+    elif host.count(":") == 1:
+        host = host.rsplit(":", 1)[0]
+    host = host.lower().rstrip(".")
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return host in names
+
+
+def origin_allowed(origin, host_header):
+    """A browser-sent Origin must be this very service (same origin)."""
+    if not origin:
+        return True
+    return origin.split("://", 1)[-1].lower() == (host_header or "").strip().lower()
+
+
+def load_or_create_salt(private_path, data_path):
+    """Hotspot salt: baked private salt, else a random per-device secret in /data.
+
+    Never falls back to a public constant. If nothing can be persisted the salt
+    is random per boot (the hotspot password then changes on every boot).
+    """
+    for path in (private_path, data_path):
+        try:
+            value = Path(path).read_text().strip()
+            if value:
+                return value
+        except OSError:
+            pass
+    value = secrets.token_hex(16)
+    try:
+        Path(data_path).parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd = os.open(data_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(value + "\n")
+        log.info("generated per-device hotspot secret in %s", data_path)
+    except OSError as exc:
+        log.error("cannot persist hotspot secret (%s); password will change on every boot", exc)
+    return value
+
+
 def read_serial():
     try:
         raw = Path("/sys/firmware/devicetree/base/serial-number").read_bytes()
@@ -205,6 +258,7 @@ class Config:
         self.ap_band = s["ap_band"]
         self.ssid_prefix = s["ssid_prefix"]
         self.salt_file = s["salt_file"]
+        self.data_salt_file = s["data_salt_file"]
         self.grace_s = s.getfloat("grace_s")
         self.lost_s = s.getfloat("lost_s")
         self.idle_off_s = s.getfloat("idle_off_s")
@@ -233,7 +287,11 @@ class Netd:
         self.mode = cfg.mode
         self.serial = read_serial()
         self.ssid, self.password = ap_credentials(
-            self.serial, self._salt(), cfg.ssid_prefix)
+            self.serial, load_or_create_salt(cfg.salt_file, cfg.data_salt_file),
+            cfg.ssid_prefix)
+        hostname = socket.gethostname().lower()
+        self.hostnames = {"localhost", hostname, hostname + ".local"}
+        self.update_lock = threading.Lock()
         self.stop = threading.Event()
         self.lock = threading.RLock()       # serialises radio operations
         self.job = {"state": "idle", "message": ""}
@@ -242,13 +300,6 @@ class Netd:
         self.last_connected = self.boot
         self.ap_since = 0.0
         self.last_client = 0.0
-
-    def _salt(self):
-        try:
-            return Path(self.cfg.salt_file).read_text().strip()
-        except OSError:
-            log.warning("no salt file %s, using built-in default", self.cfg.salt_file)
-            return "beta-robot-default-salt"
 
     # -- NetworkManager / radio state ------------------------------------
 
@@ -413,10 +464,21 @@ class Netd:
 
     # -- updates -----------------------------------------------------------
 
+    def begin_receive(self):
+        """Claim the (single) update slot before any byte is written."""
+        with self.update_lock:
+            if self.update["state"] in ("receiving", "running"):
+                return False
+            self.update = {"state": "receiving", "message": "receiving upload"}
+            return True
+
+    def abort_receive(self, message):
+        with self.update_lock:
+            self.update = {"state": "error", "message": message}
+
     def install_bundle_async(self, path):
-        if self.update["state"] == "running":
-            return False
-        self.update = {"state": "running", "message": "installing"}
+        with self.update_lock:
+            self.update = {"state": "running", "message": "installing"}
         threading.Thread(target=self._install, args=(path,), daemon=True).start()
         return True
 
@@ -458,7 +520,7 @@ class Netd:
     def tick(self):
         now = time.monotonic()
         requested = self.take_request()
-        if self.job["state"] == "running" or self.update["state"] == "running":
+        if self.job["state"] == "running" or self.update["state"] in ("receiving", "running"):
             return
         connected = self.sta_connected()
         ap = self.ap_is_up()
@@ -513,6 +575,10 @@ def make_handler(netd):
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "beta-netd"
+        timeout = 60                       # per socket operation; stops stalled clients
+
+        def version_string(self):
+            return "beta-netd"
 
         def log_message(self, fmt, *args):
             log.debug("http: " + fmt, *args)
@@ -526,16 +592,31 @@ def make_handler(netd):
             self.end_headers()
             self.wfile.write(body)
 
-        def _allowed(self):
-            if client_allowed(self.client_address[0], cfg.ap_subnet, cfg.allow_lan):
-                return True
-            self._send(403, {"error": "forbidden"})
-            return False
+        def _allowed(self, post=False):
+            """Network, Host (anti DNS-rebinding) and, for writes, CSRF checks."""
+            host = self.headers.get("Host", "")
+            ok = (client_allowed(self.client_address[0], cfg.ap_subnet, cfg.allow_lan)
+                  and host_allowed(host, netd.hostnames))
+            if ok and post:
+                # A custom header forces a CORS preflight for cross-site pages,
+                # which this server never grants.
+                ok = (self.headers.get("X-Beta-Request") == "1"
+                      and origin_allowed(self.headers.get("Origin"), host))
+            if not ok:
+                self._send(403, {"error": "forbidden"})
+            return ok
+
+        def _length(self, limit=None):
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                raise ValueError("bad Content-Length")
+            if length < 0 or (limit is not None and length > limit):
+                raise ValueError("bad or oversized Content-Length")
+            return length
 
         def _json_body(self):
-            length = int(self.headers.get("Content-Length") or 0)
-            if length > 8192:
-                raise ValueError("body too large")
+            length = self._length(8192)
             return json.loads(self.rfile.read(length) or b"{}")
 
         def do_GET(self):
@@ -554,7 +635,7 @@ def make_handler(netd):
                 self._send(404, {"error": "not found"})
 
         def do_POST(self):
-            if not self._allowed():
+            if not self._allowed(post=True):
                 return
             try:
                 if self.path == "/api/connect":
@@ -580,27 +661,39 @@ def make_handler(netd):
             self._send(404, {"error": "not found"})
 
         def _upload(self):
-            length = int(self.headers.get("Content-Length") or 0)
-            if length <= 0:
+            length = self._length()
+            if length == 0:
                 return self._send(400, {"error": "empty upload"})
-            if netd.update["state"] == "running":
-                return self._send(409, {"error": "update already running"})
-            os.makedirs(cfg.upload_dir, exist_ok=True)
-            free = shutil.disk_usage(cfg.upload_dir).free
-            if length > free - 16 * 1024 * 1024:
-                return self._send(507, {"error": f"not enough space ({free} bytes free)"})
-            path = Path(cfg.upload_dir) / "upload.raucb"
-            remaining = length
-            with open(path, "wb") as fh:
-                while remaining:
-                    chunk = self.rfile.read(min(1 << 20, remaining))
-                    if not chunk:
-                        break
-                    fh.write(chunk)
-                    remaining -= len(chunk)
-            if remaining:
-                path.unlink(missing_ok=True)
-                return self._send(400, {"error": "upload interrupted"})
+            if not netd.begin_receive():
+                return self._send(409, {"error": "an update is already in progress"})
+            path = None
+            try:
+                os.makedirs(cfg.upload_dir, mode=0o700, exist_ok=True)
+                free = shutil.disk_usage(cfg.upload_dir).free
+                if length > free - 16 * 1024 * 1024:
+                    netd.abort_receive("not enough space on the data partition")
+                    return self._send(507, {"error": f"not enough space ({free} bytes free)"})
+                # unique, O_EXCL, 0600: concurrent or stale uploads never share a file
+                fd, name = tempfile.mkstemp(prefix="upload-", suffix=".raucb",
+                                            dir=cfg.upload_dir)
+                path = Path(name)
+                remaining = length
+                with os.fdopen(fd, "wb") as fh:
+                    while remaining:
+                        chunk = self.rfile.read(min(1 << 20, remaining))
+                        if not chunk:
+                            break
+                        fh.write(chunk)
+                        remaining -= len(chunk)
+                if remaining:
+                    path.unlink(missing_ok=True)
+                    netd.abort_receive("upload interrupted")
+                    return self._send(400, {"error": "upload interrupted"})
+            except OSError as exc:
+                if path:
+                    path.unlink(missing_ok=True)
+                netd.abort_receive(f"upload failed: {exc}")
+                return self._send(500, {"error": "upload failed"})
             netd.install_bundle_async(path)
             self._send(202, {"started": True})
 

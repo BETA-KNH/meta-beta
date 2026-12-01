@@ -96,6 +96,7 @@ class Bundle(unittest.TestCase):
 
 def make_netd(mode="apsta", **over):
     cfg = bn.Config(None)
+    cfg.data_salt_file = os.path.join(tempfile.mkdtemp(), "salt")
     cfg.mode = mode
     cfg.grace_s, cfg.lost_s, cfg.idle_off_s, cfg.retry_s = 60, 30, 300, 180
     for k, v in over.items():
@@ -190,6 +191,7 @@ class Policy(unittest.TestCase):
 class Degrade(unittest.TestCase):
     def test_apsta_failure_degrades_to_fallback(self):
         cfg = bn.Config(None)
+        cfg.data_salt_file = os.path.join(tempfile.mkdtemp(), "salt")
         with mock.patch.object(bn, "read_serial", return_value="abcd1234"):
             n = bn.Netd(cfg)
         calls = []
@@ -221,6 +223,154 @@ class ConfigFile(unittest.TestCase):
             self.assertEqual(cfg.http_port, 80)
         finally:
             os.unlink(f.name)
+
+
+class HostAndOrigin(unittest.TestCase):
+    NAMES = {"localhost", "beta-robot", "beta-robot.local"}
+
+    def test_host_header(self):
+        for ok in ("10.42.0.1", "10.42.0.1:80", "[::1]:80", "localhost:8080",
+                   "beta-robot.local", "Beta-Robot.local.", "192.168.1.9"):
+            self.assertTrue(bn.host_allowed(ok, self.NAMES), ok)
+        for bad in ("", "evil.example.com", "evil.example.com:80",
+                    "10.42.0.1.evil.com", "beta-robot.local.evil.com"):
+            self.assertFalse(bn.host_allowed(bad, self.NAMES), bad)
+
+    def test_origin(self):
+        self.assertTrue(bn.origin_allowed(None, "10.42.0.1"))
+        self.assertTrue(bn.origin_allowed("http://10.42.0.1", "10.42.0.1"))
+        self.assertFalse(bn.origin_allowed("http://evil.example", "10.42.0.1"))
+        self.assertFalse(bn.origin_allowed("null", "10.42.0.1"))
+
+
+class Salt(unittest.TestCase):
+    def test_private_salt_wins(self):
+        with tempfile.TemporaryDirectory() as d:
+            priv = Path(d) / "priv"
+            priv.write_text("secret\n")
+            self.assertEqual(bn.load_or_create_salt(str(priv), str(Path(d) / "data/salt")), "secret")
+            self.assertFalse((Path(d) / "data").exists())
+
+    def test_random_salt_is_generated_once_and_private(self):
+        with tempfile.TemporaryDirectory() as d:
+            data = str(Path(d) / "dir/salt")
+            first = bn.load_or_create_salt(str(Path(d) / "missing"), data)
+            self.assertGreaterEqual(len(first), 32)
+            self.assertEqual(first, bn.load_or_create_salt(str(Path(d) / "missing"), data))
+            self.assertEqual(oct(os.stat(data).st_mode & 0o777), "0o600")
+
+    def test_salts_differ_between_devices_and_never_public(self):
+        with tempfile.TemporaryDirectory() as d:
+            a = bn.load_or_create_salt("/nonexistent", str(Path(d) / "a"))
+            b = bn.load_or_create_salt("/nonexistent", str(Path(d) / "b"))
+            self.assertNotEqual(a, b)
+            self.assertNotIn("default", a)
+
+    def test_unwritable_location_still_random(self):
+        a = bn.load_or_create_salt("/nonexistent", "/proc/nope/salt")
+        b = bn.load_or_create_salt("/nonexistent", "/proc/nope/salt")
+        self.assertNotEqual(a, b)
+
+
+class Http(unittest.TestCase):
+    """Real HTTP round trips against the handler on an ephemeral loopback port."""
+
+    def setUp(self):
+        import http.client
+        import threading
+        self.http = http.client
+        self.tmp = tempfile.mkdtemp()
+        cfg = bn.Config(None)
+        cfg.upload_dir = os.path.join(self.tmp, "up")
+        cfg.data_salt_file = os.path.join(self.tmp, "salt")
+        cfg.ui_file = os.path.join(self.tmp, "index.html")
+        Path(cfg.ui_file).write_text("<html>ui</html>")
+        with mock.patch.object(bn, "read_serial", return_value="abcd1234"):
+            self.netd = bn.Netd(cfg)
+        self.netd.status = mock.Mock(return_value={"hotspot": {}})
+        self.netd.install_bundle_async = mock.Mock()
+        self.netd.connect_async = mock.Mock(return_value=True)
+        self.srv = bn.ThreadingHTTPServer(("127.0.0.1", 0), bn.make_handler(self.netd))
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.port = self.srv.server_address[1]
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+
+    def req(self, method, path, body=None, headers=None, host=None):
+        c = self.http.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        h = {"Host": host or f"127.0.0.1:{self.port}"}
+        h.update(headers or {})
+        c.request(method, path, body=body, headers=h)
+        r = c.getresponse()
+        data = r.read()
+        c.close()
+        return r.status, data
+
+    GOOD = {"X-Beta-Request": "1", "Content-Type": "application/json"}
+
+    def test_get_ui_and_status(self):
+        self.assertEqual(self.req("GET", "/")[0], 200)
+        self.assertEqual(self.req("GET", "/api/status")[0], 200)
+        self.assertEqual(self.req("GET", "/nope")[0], 404)
+
+    def test_dns_rebinding_host_rejected(self):
+        self.assertEqual(self.req("GET", "/api/status", host="evil.example.com")[0], 403)
+        st, _ = self.req("POST", "/api/connect", b'{"ssid":"x"}', self.GOOD, host="evil.example.com")
+        self.assertEqual(st, 403)
+
+    def test_post_requires_custom_header(self):
+        st, _ = self.req("POST", "/api/connect", b'{"ssid":"x"}', {"Content-Type": "text/plain"})
+        self.assertEqual(st, 403)
+        self.netd.connect_async.assert_not_called()
+
+    def test_post_rejects_cross_origin(self):
+        h = dict(self.GOOD, Origin="http://evil.example")
+        self.assertEqual(self.req("POST", "/api/connect", b'{"ssid":"x"}', h)[0], 403)
+
+    def test_post_ok_same_origin(self):
+        h = dict(self.GOOD, Origin=f"http://127.0.0.1:{self.port}")
+        st, _ = self.req("POST", "/api/connect", b'{"ssid":"x"}', h)
+        self.assertEqual(st, 202)
+        self.netd.connect_async.assert_called_once()
+
+    def test_negative_and_garbage_content_length(self):
+        for value in ("-5", "abc"):
+            st, _ = self.req("POST", "/api/connect", b"", dict(self.GOOD, **{"Content-Length": value}))
+            self.assertEqual(st, 400, value)
+        st, _ = self.req("POST", "/api/update", b"", dict(self.GOOD, **{"Content-Length": "-1"}))
+        self.assertEqual(st, 400)
+
+    def test_oversized_json_rejected(self):
+        st, _ = self.req("POST", "/api/connect", b"x" * 9000, self.GOOD)
+        self.assertEqual(st, 400)
+
+    def test_bad_password_length(self):
+        body = b'{"ssid":"x","password":"short"}'
+        self.assertEqual(self.req("POST", "/api/connect", body, self.GOOD)[0], 400)
+
+    def test_upload_unique_file_and_single_flight(self):
+        st, _ = self.req("POST", "/api/update", b"bundle-bytes", self.GOOD)
+        self.assertEqual(st, 202)
+        path = self.netd.install_bundle_async.call_args[0][0]
+        self.assertEqual(Path(path).read_bytes(), b"bundle-bytes")
+        self.assertEqual(oct(os.stat(path).st_mode & 0o777), "0o600")
+        # install is "running" -> a second upload is refused
+        self.netd.update = {"state": "running", "message": ""}
+        self.assertEqual(self.req("POST", "/api/update", b"more", self.GOOD)[0], 409)
+
+    def test_concurrent_upload_claims_slot_first(self):
+        self.assertTrue(self.netd.begin_receive())
+        self.assertFalse(self.netd.begin_receive())
+        self.assertEqual(self.req("POST", "/api/update", b"x", self.GOOD)[0], 409)
+
+    def test_failed_upload_releases_slot(self):
+        self.netd.cfg.upload_dir = "/proc/denied/dir"
+        st, _ = self.req("POST", "/api/update", b"x", self.GOOD)
+        self.assertEqual(st, 500)
+        self.assertEqual(self.netd.update["state"], "error")
+        self.assertTrue(self.netd.begin_receive())
 
 
 if __name__ == "__main__":
