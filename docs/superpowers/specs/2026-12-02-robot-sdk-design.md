@@ -1,6 +1,6 @@
 # SDK aplikacyjne robotów Beta: projekt
 
-Status: szkic do akceptacji. 2026-12-02.
+Status: zaakceptowany 2026-12-02.
 
 ## Cel i powód
 
