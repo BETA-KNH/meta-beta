@@ -50,6 +50,7 @@ DEFAULTS = {
     "ap_address": "10.42.0.1",
     "ap_band": "bg",              # fallback mode only; empty = let NM choose
     "ssid_prefix": "beta-robot",
+    "dns_name": "beta.lan",                        # name the hotspot's DNS answers with ap_address
     "default_psk": "beta-robot",                   # factory password until the owner changes it
     "psk_file": "/data/beta-netd/hotspot-psk",     # password set by the owner (panel, USB or boot partition)
     "salt_file": "/etc/beta-netd/salt",            # private salt baked into the image
@@ -333,6 +334,7 @@ class Config:
         self.ssid_prefix = s["ssid_prefix"]
         self.psk_file = s["psk_file"]
         self.default_psk = s["default_psk"]
+        self.dns_name = s["dns_name"].lower()
         self.salt_file = s["salt_file"]
         self.data_salt_file = s["data_salt_file"]
         self.grace_s = s.getfloat("grace_s")
@@ -381,7 +383,7 @@ class Netd:
         elif self.password_source == "default":
             self.password = cfg.default_psk
         hostname = socket.gethostname().lower()
-        self.hostnames = {"localhost", hostname, hostname + ".local"}
+        self.hostnames = {"localhost", hostname, hostname + ".local", cfg.dns_name}
         self.update_lock = threading.Lock()
         self.stop = threading.Event()
         self.lock = threading.RLock()       # serialises radio operations

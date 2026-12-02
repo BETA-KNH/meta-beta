@@ -32,6 +32,10 @@ SYSTEMD_SERVICE:${PN} = "beta-netd.service"
 SYSTEMD_AUTO_ENABLE = "enable"
 
 do_install() {
+    # Friendly name for clients of the hotspot (NM's shared-mode dnsmasq answers it)
+    install -d ${D}${sysconfdir}/NetworkManager/dnsmasq-shared.d
+    echo "address=/beta.lan/10.42.0.1" > ${D}${sysconfdir}/NetworkManager/dnsmasq-shared.d/beta.conf
+
     install -d ${D}${sbindir}
     install -m 0755 ${UNPACKDIR}/beta_netd.py ${D}${sbindir}/beta-netd
 
@@ -63,6 +67,7 @@ do_install() {
 
 FILES:${PN} += " \
     ${datadir}/beta-netd \
+    ${sysconfdir}/NetworkManager/dnsmasq-shared.d/beta.conf \
     ${systemd_system_unitdir}/beta-usb-update@.service \
     ${libexecdir}/beta-usb-update \
     ${nonarch_base_libdir}/udev/rules.d/90-beta-usb-update.rules \
@@ -71,6 +76,7 @@ FILES:${PN} += " \
 CONFFILES:${PN} = "${sysconfdir}/beta-netd.conf"
 
 RDEPENDS:${PN} = " \
+    dnsmasq \
     python3-modules \
     networkmanager \
     networkmanager-nmcli \
