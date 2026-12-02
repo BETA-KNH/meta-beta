@@ -9,4 +9,5 @@ inherit packagegroup
 RDEPENDS:${PN} = "\
     rauc-grow-data-part \
     beta-health \
+    beta-app \
 "

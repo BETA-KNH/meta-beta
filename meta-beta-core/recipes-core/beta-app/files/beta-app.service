@@ -1,0 +1,14 @@
+[Unit]
+Description=Robot application (release deployed by beta-robot-sdk)
+# Skipped until something has been deployed. /home survives OS updates.
+ConditionPathExists=/home/beta-app/current/bin/start
+After=local-fs.target network.target
+
+[Service]
+ExecStart=/home/beta-app/current/bin/start
+WorkingDirectory=/home/beta-app/current
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
