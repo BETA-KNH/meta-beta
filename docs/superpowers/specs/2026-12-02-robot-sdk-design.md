@@ -86,7 +86,7 @@ drivers/     sterowniki serw: magistralowe, PWM, kolejne
 bridge/      ROS 2
 modules/     wizja, dźwięk, interfejs: osobne procesy
 robots/
-  beta2/     robot.yaml, tasks.yaml, params/, model/
+  beta2/     opis robota (niżej), params/, model/
   beta/      to samo dla Bety
 docker/      Dockerfile środowiska dev
 tools/       env, build, sim, deploy, rollback, wirtualny gamepad
@@ -134,6 +134,37 @@ Skutki braku odczytu (PWM):
   rzeczywista pozycja jest nieznana: robot startuje ze znanej pozy,
 * nie wykrywa się zablokowanego stawu ani przegrzania,
 * runner wymagający odczytu nie uruchomi się na takim robocie.
+
+## Opis robota: URDF i warstwa metadanych
+
+CAD i URDF jeszcze nie istnieją; powstaną jako baza **geometrii**. URDF nie
+mieści całej wiedzy o robocie, więc obok niego jest warstwa metadanych
+(propozycja podziału):
+
+```
+robots/<nazwa>/
+  model/robot.urdf, meshes/   geometria, masy, bezwładności, osie, zakresy stawów
+  actuators.yaml   staw -> sterownik, adres/kanał, kierunek, zero, przełożenie
+                   lub cięgło, kalibracja, dynamika serwa
+  sensors.yaml     IMU, kamery: sterownik, położenie (ramka z URDF), częstotliwość
+  poses.yaml       pozy nazwane: startowa, bezpieczna, stanie
+  tasks.yaml       stany ruchu i przejścia
+  robot.yaml       moduły, zasoby, częstotliwości pętli, wersja OS
+  sim.yaml         kontakty, tarcie, uproszczone kolizje i inne dane symulacji
+```
+
+Zasady:
+
+* każda informacja ma jedno miejsce; metadane odwołują się do stawów i ramek
+  po nazwach z URDF i nie powtarzają geometrii,
+* wartości mają źródło: z CAD, zmierzone albo przyjęte; przyjęte są widoczne,
+* `tools/robot-check` sprawdza spójność (nieznany staw, brak sterownika,
+  zakres w metadanych szerszy niż w URDF, poza spoza zakresu),
+* model MuJoCo jest **generowany** z URDF i metadanych, nie pisany ręcznie,
+* kalibracja konkretnego egzemplarza (zera serw) leży na robocie, poza repo,
+  i przeżywa deploy.
+
+Dopóki nie ma CAD, używamy prostego modelu zastępczego z tymi samymi plikami.
 
 ## Interfejsy (propozycje)
 
@@ -187,7 +218,8 @@ zbudować dla ARM.
 
 ## Otwarte (potrzebne od Ciebie)
 
-* Model Beta 2 i Bety: CAD z masami, URDF/MJCF, liczba i układ stawów.
+* CAD i URDF Beta 2 i Bety (w przygotowaniu); do tego czasu liczba i układ
+  stawów, jeśli są znane.
 * Modele serw w Beta 2.
 * Beta: modele serw PWM i czym są sterowane (np. płytka PCA9685 po I2C, inna
   płytka albo piny Pi).
