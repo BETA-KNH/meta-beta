@@ -1,5 +1,13 @@
 # Access to a robot: SSH keys, hotspot password, RAUC keys
 
+## Robot names
+
+On first boot the default hostname `beta-robot` becomes `beta-robot-xxxx` (last
+4 serial characters, matching the hotspot SSID), so on a shared network each
+robot is reachable as `beta-robot-xxxx.local` (avahi). A hostname you set
+yourself is kept. A RAUC update brings a fresh rootfs, and the name is applied
+again on its first boot. On the hotspot the panel is also at `http://beta.lan/`.
+
 ## Hotspot password (router style)
 
 Every robot starts with the factory hotspot password `beta-robot` (`default_psk`

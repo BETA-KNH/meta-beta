@@ -26,6 +26,7 @@ import base64
 import logging
 import os
 import pwd
+import socket
 import sys
 import tempfile
 from pathlib import Path
@@ -36,6 +37,9 @@ IMAGE_KEYS = "/usr/share/beta-access/authorized_keys"
 REVOKED_KEYS = "/usr/share/beta-access/revoked_keys"
 BOOT_PROVISION = "/boot/beta-provision"
 PSK_FILE = "/data/beta-netd/hotspot-psk"
+SERIAL_FILE = "/sys/firmware/devicetree/base/serial-number"
+HOSTNAME_FILE = "/etc/hostname"
+BASE_HOSTNAME = "beta-robot"
 
 BEGIN = "# >>> beta-image keys: managed by beta-access, replaced on every boot >>>"
 END = "# <<< beta-image keys <<<"
@@ -173,6 +177,29 @@ def read_text(path):
         return ""
 
 
+def robot_hostname(current, serial, base=BASE_HOSTNAME):
+    """``beta-robot-xxxx`` (last 4 serial characters, like the hotspot SSID).
+
+    Only the image default is replaced: a name somebody chose is kept.
+    """
+    suffix = "".join(c for c in serial if c.isascii() and c.isalnum())[-4:].lower()
+    if current != base or not suffix:
+        return current
+    return f"{base}-{suffix}"
+
+
+def apply_hostname(hostname_file, serial_file, sethostname=socket.sethostname):
+    """Make the hostname unique per robot, so ``<name>.local`` does not collide."""
+    current = read_text(hostname_file).strip()
+    serial = read_text(serial_file).rstrip("\0").strip()
+    name = robot_hostname(current, serial)
+    if name != current:
+        Path(hostname_file).write_text(name + "\n")
+        sethostname(name)
+        log.info("hostname set to %s", name)
+    return name
+
+
 def import_psk(src_dir, psk_file):
     """Copy ``src_dir/hotspot-psk`` to ``psk_file``. True if imported."""
     src = Path(src_dir) / "hotspot-psk"
@@ -249,6 +276,10 @@ def main(argv=None):
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
     if args.cmd == "sync":
+        try:
+            apply_hostname(HOSTNAME_FILE, SERIAL_FILE)
+        except OSError as exc:                   # never block SSH key setup
+            log.error("cannot set hostname: %s", exc)
         sync(root_auth_file(), IMAGE_KEYS, REVOKED_KEYS, BOOT_PROVISION, PSK_FILE)
         return 0
     return 0 if import_usb(args.dir, PSK_FILE) else 1

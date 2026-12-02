@@ -5,7 +5,7 @@ DefaultDependencies=no
 After=local-fs.target
 # Keys must be current before the first SSH connection and the hotspot
 # password before beta-netd derives its credentials.
-Before=dropbear.socket beta-netd.service shutdown.target
+Before=dropbear.socket beta-netd.service avahi-daemon.service NetworkManager.service shutdown.target
 Conflicts=shutdown.target
 
 [Service]

@@ -242,5 +242,24 @@ class HostTool(unittest.TestCase):
         return str(p)
 
 
+class HostnameTests(unittest.TestCase):
+    def test_default_gets_serial_suffix(self):
+        self.assertEqual(ba.robot_hostname("beta-robot", "10000000ABCD12EF"), "beta-robot-12ef")
+
+    def test_custom_or_unknown_serial_kept(self):
+        self.assertEqual(ba.robot_hostname("lab-bot", "10000000abcd1234"), "lab-bot")
+        self.assertEqual(ba.robot_hostname("beta-robot-1234", "10000000abcd1234"), "beta-robot-1234")
+        self.assertEqual(ba.robot_hostname("beta-robot", ""), "beta-robot")
+
+    def test_apply_writes_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            hn, sn = os.path.join(d, "hostname"), os.path.join(d, "serial")
+            Path(hn).write_text("beta-robot\n")
+            Path(sn).write_text("10000000abcd1234\0")
+            names = []
+            ba.apply_hostname(hn, sn, sethostname=names.append)
+            self.assertEqual((Path(hn).read_text(), names), ("beta-robot-1234\n", ["beta-robot-1234"]))
+
+
 if __name__ == "__main__":
     unittest.main()
