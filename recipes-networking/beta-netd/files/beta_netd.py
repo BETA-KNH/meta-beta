@@ -155,12 +155,14 @@ def unique_ssid(prefix, serial, visible):
     taken = set(visible)
     for n in range(4, len(chars) + 1):
         name = f"{prefix}-{chars[-n:]}"
-        if name not in taken:
+        if len(name.encode()) <= 32 and name not in taken:
             return name
-    base, i = f"{prefix}-{chars}", 2
-    while f"{base}-{i}" in taken:
-        i += 1
-    return f"{base}-{i}"
+    base = f"{prefix}-{chars}"
+    for i in range(2, 22):                       # bounded: neighbours cannot make this loop
+        name = f"{base}-{i}"
+        if len(name.encode()) <= 32 and name not in taken:
+            return name
+    return f"{prefix}-{chars[-4:]}"             # give up: the deterministic name
 
 
 def find_bundle(root):
