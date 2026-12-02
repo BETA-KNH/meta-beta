@@ -10,7 +10,17 @@ robota, zgodność z ROS 2, praca bez fizycznego robota w symulacji możliwie
 wiernie oddającej jego zachowanie, całość w kontenerze budowanym z gita i
 prosty deploy.
 
+Wzorem jest idea sterowania EngineAI, nie kopia: u nas ich podejście
+działało bez dużych problemów. Największa luka, jaką widzieliśmy: robot miał
+dwie maszyny, a SDK obejmowało tylko maszynę sterującą. Elementy takie jak
+wizja działały na drugiej i trzeba je było dodawać tam ręcznie. Beta jest
+projektowana jako **jeden system na jednej maszynie**.
+
 ## Cele
+
+* SDK obejmuje całą aplikację robota: sterowanie, wizję, dźwięk, interfejs.
+  Nic nie jest doinstalowywane na robocie ręcznie; wszystko idzie z repo przez
+  deploy.
 
 * Jedno repo obsługujące wiele robotów (na start Beta 2, potem Beta).
 * Kontener na maszynie deweloperskiej; na robocie zwykłe programy.
@@ -25,6 +35,25 @@ prosty deploy.
 * Opieranie się na `servo-sensei`.
 * Kopiowanie rdzenia EngineAI: jego `core/` to nagłówki i gotowe biblioteki
   `.so`, więc piszemy własny. Przejmujemy pomysły.
+
+## Jedna maszyna: moduły i zasoby (propozycja)
+
+Aplikacja robota to zestaw modułów (np. sterowanie, wizja, dźwięk, interfejs),
+każdy jako osobny proces z własną usługą systemd, komunikujący się przez ROS 2.
+`robot.yaml` wymienia moduły robota, a jedno wydanie zawiera je wszystkie.
+
+Skoro wszystko dzieli jeden procesor, sterowanie musi być chronione przed
+resztą:
+
+* pętla sterowania dostaje zarezerwowany rdzeń i priorytet czasu
+  rzeczywistego; pozostałe moduły działają na innych rdzeniach z limitami
+  pamięci (ustawienia systemd w `robot.yaml`),
+* awaria lub przeciążenie modułu (np. wizji) nie zatrzymuje sterowania, a
+  nadzorca restartuje sam moduł,
+* czas pętli jest mierzony i raportowany.
+
+Do sprawdzenia na CM5: czy zwykły kernel wystarcza, czy potrzebny PREEMPT_RT, i
+ile wizji mieści się obok sterowania (ewentualnie akcelerator).
 
 ## Rozważane warianty uruchamiania
 
@@ -53,6 +82,7 @@ core/        maszyna stanów, interfejs runnera, dane robota, bezpieczeństwo
 runners/     idle, passive, stand, odtwarzanie ruchu
 backends/    sim (MuJoCo), st_servo (st-servo-driver)
 bridge/      ROS 2
+modules/     wizja, dźwięk, interfejs: osobne procesy
 robots/
   beta2/     robot.yaml, tasks.yaml, params/, model/
   beta/      to samo dla Bety
@@ -106,7 +136,7 @@ ustalenia; na start z lokalnego katalogu buildu.
 
 1. Działające SDK z `meta-beta` (C++, ROS 2, YARP, Qt; `tools/sdk-check`).
 2. Repo, kontener, build x86 i ARM, przykładowy program, deploy i rollback.
-3. Rdzeń: stany, runnery, bezpieczeństwo, backend zastępczy; testy bez sprzętu.
+3. Rdzeń: stany, runnery, bezpieczeństwo, moduły i nadzorca, backend zastępczy; testy bez sprzętu.
 4. Naprawa `st-servo-driver` i symulowana magistrala.
 5. MuJoCo z modelem zastępczym, wirtualny gamepad, most ROS 2.
 6. Model Beta 2, pomiary serw, test na robocie.
