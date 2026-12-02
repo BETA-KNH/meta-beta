@@ -21,6 +21,13 @@ IMAGE_INSTALL += " \
     packagegroup-beta-dev \
 "
 
+# Unique id per image build; beta-health counts failed boots per image.
+ROOTFS_POSTPROCESS_COMMAND += "beta_build_id;"
+beta_build_id() {
+    echo "${DATETIME}" > ${IMAGE_ROOTFS}${sysconfdir}/beta-build-id
+}
+beta_build_id[vardepsexclude] = "DATETIME"
+
 # ROOTFS_POSTPROCESS_COMMAND += "create_update_marker;"
 
 # create_update_marker() {

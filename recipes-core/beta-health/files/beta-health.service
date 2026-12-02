@@ -1,0 +1,20 @@
+[Unit]
+Description=Beta robot health gate for newly installed slots
+ConditionKernelCommandLine=|bootchooser.active
+ConditionKernelCommandLine=|rauc.slot
+# rauc-mark-good requires boot-complete.target, so a failure here keeps the
+# slot from being marked good. No ordering on the checked services: the script
+# polls them with its own deadline.
+DefaultDependencies=no
+After=sysinit.target local-fs.target
+Before=boot-complete.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/beta-health gate
+TimeoutStartSec=300
+
+[Install]
+RequiredBy=boot-complete.target

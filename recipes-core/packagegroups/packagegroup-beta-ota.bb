@@ -8,4 +8,5 @@ inherit packagegroup
 # whole disk on first boot; uploaded update bundles are staged there.
 RDEPENDS:${PN} = "\
     rauc-grow-data-part \
+    beta-health \
 "
