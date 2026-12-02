@@ -10,6 +10,10 @@ SRCREV = "13755bcf2b2d9c6970d23b0a51647aa7701d583a"
 
 inherit cmake pkgconfig python3native
 
+# Upstream passes non-literal format strings to its logging macros; newer GCC
+# turns that into an error with the default -Werror=format-security.
+SECURITY_STRINGFORMAT = ""
+
 DEPENDS = " \
     ycm \
     zlib \

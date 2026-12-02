@@ -82,8 +82,9 @@ Behaviour notes:
   without it a public default is used (build prints a warning).
 * The API is reachable from the hotspot subnet and loopback only
   (`allow_lan = true` to change). Uploaded bundles are only accepted by RAUC if
-  signed for the keyring on the device. Uploads need free space on `/data`
-  (the data partition is grown by `rauc-grow-data-part`).
+  signed for the keyring on the device. Uploads are staged in `/home/.beta-update`; the
+  home partition is grown to the whole disk by `rauc-grow-data-part` on first boot
+  (`/data` itself stays a fixed 100 MB and is too small for bundles).
 * In `apsta` mode a failed virtual-interface bring-up automatically degrades
   to `fallback` mode.
 

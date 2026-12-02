@@ -67,10 +67,14 @@ Environment variables understood by the helper scripts:
 ## Layers
 
 All layers use their `wrynose` branch unless noted. `bitbake-setup` records the
-exact commits it checked out in
-`~/yocto/bitbake-builds/beta-os/layers/sources-fixed-revisions.json`; copy that
-file next to `beta-os.conf.json` and pass it with `--source-overrides` for a
-reproducible build.
+exact commits it checked out; the set used for the last verified build is
+committed as [`beta-os.revisions.json`](beta-os.revisions.json). For a
+reproducible build pass it to `init`:
+
+```sh
+tools/in-container.sh bitbake-setup init --non-interactive \
+    --source-overrides $PWD/beta-os.revisions.json $PWD/beta-os.conf.json beta-os
+```
 
 | Layer | Source | Used for |
 |---|---|---|

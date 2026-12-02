@@ -61,7 +61,7 @@ DEFAULTS = {
     "http_port": "80",
     "allow_lan": "false",
     "ui_file": "/usr/share/beta-netd/index.html",
-    "upload_dir": "/data/beta-update",
+    "upload_dir": "/home/.beta-update",   # /home is grown to the whole disk
     "request_file": "/run/beta-netd/request-hotspot",
     "reboot_after_update": "true",
 }

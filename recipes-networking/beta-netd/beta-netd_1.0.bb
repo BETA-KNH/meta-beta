@@ -55,13 +55,14 @@ do_install() {
     install -d ${D}${nonarch_base_libdir}/udev/rules.d
     install -m 0644 ${UNPACKDIR}/90-beta-usb-update.rules ${D}${nonarch_base_libdir}/udev/rules.d/
 
-    # Uploaded bundles live on the persistent data partition.
+    # Uploaded bundles are staged on /home (grown to the whole disk on first boot).
     install -d ${D}${nonarch_libdir}/tmpfiles.d
-    echo 'd /data/beta-update 0700 root root -' > ${D}${nonarch_libdir}/tmpfiles.d/beta-netd.conf
+    echo 'd /home/.beta-update 0700 root root -' > ${D}${nonarch_libdir}/tmpfiles.d/beta-netd.conf
 }
 
 FILES:${PN} += " \
     ${datadir}/beta-netd \
+    ${systemd_system_unitdir}/beta-usb-update@.service \
     ${libexecdir}/beta-usb-update \
     ${nonarch_base_libdir}/udev/rules.d/90-beta-usb-update.rules \
     ${nonarch_libdir}/tmpfiles.d/beta-netd.conf \
