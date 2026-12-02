@@ -70,17 +70,19 @@ Wybór A: Twój.
 | Repo | Zawiera | Zmienia się |
 |---|---|---|
 | `meta-beta` (jest) | OS, platformy, roboty od strony systemu, SDK z kompilatorem i bibliotekami, usługa uruchamiająca aplikację | rzadko |
-| nowe repo aplikacji (robocza nazwa `beta-robot-sdk`) | sterowanie, symulacja, konfiguracje robotów, kontener, deploy | często |
-| `st-servo-driver` | sterownik serw magistralowych | rzadko |
+| nowe repo aplikacji `beta-robot-sdk` | sterowanie, symulacja, konfiguracje robotów, kontener, deploy | często |
+| `st-servo-driver` | istniejący sterownik serw ST; ewentualna baza jednego ze sterowników | rzadko |
 
-Osobne repo aplikacji: Twoja decyzja. Nazwa: moja propozycja.
+Osobne repo aplikacji i nazwa: Twoja decyzja. Sterowniki serw w repo SDK:
+moja propozycja.
 
 ## Układ repo aplikacji (propozycja)
 
 ```
 core/        maszyna stanów, interfejs runnera, dane robota, bezpieczeństwo
 runners/     idle, passive, stand, odtwarzanie ruchu
-backends/    sim (MuJoCo), st_servo (st-servo-driver)
+backends/    sim (MuJoCo), hardware (składa robota ze sterowników)
+drivers/     sterowniki serw: magistralowe, PWM, kolejne
 bridge/      ROS 2
 modules/     wizja, dźwięk, interfejs: osobne procesy
 robots/
@@ -96,9 +98,46 @@ Liczba stawów, ich mapowanie na serwa, limity, stany i parametry pochodzą z
 `robots/<nazwa>/`. Kod specyficzny dla robota jest runnerem lub backendem
 wskazanym w jego konfiguracji.
 
+## Warstwa abstrakcji napędów
+
+Roboty mają różne serwa, a starszy używa klasycznych serw PWM. Sterowanie
+rozmawia więc ze **stawami**, nigdy z serwami. Sterowniki budujemy sami za
+jednym interfejsem:
+
+```
+runnery ── stawy (radiany, limity) ── interfejs sterownika
+                                        ├─ serwa magistralowe (odczyt i zapis)
+                                        ├─ serwa PWM (tylko zapis)
+                                        ├─ symulacja
+                                        └─ kolejne
+```
+
+`robot.yaml` przypisuje każdemu stawowi sterownik, adres lub kanał, kierunek,
+zero, zakres i charakterystykę. Jeden robot może mieszać typy.
+
+Każdy sterownik deklaruje możliwości:
+
+| Możliwość | Magistralowe | Klasyczne PWM |
+|---|---|---|
+| komenda pozycji | tak | tak |
+| odczyt pozycji | tak | **nie** |
+| obciążenie, temperatura, napięcie | zwykle tak | nie |
+| limit prędkości i momentu | zwykle tak | tylko programowa rampa |
+| wyłączenie napędu | tak | zależy od serwa i układu |
+
+Wiersze dla magistralowych zależą od modelu; potwierdzamy je dla każdego.
+
+Skutki braku odczytu (PWM):
+
+* pozycja w stanie stawu jest **szacowana** i tak oznaczona,
+* ruch zawsze idzie rampą, także pierwsza komenda po starcie, gdy
+  rzeczywista pozycja jest nieznana: robot startuje ze znanej pozy,
+* nie wykrywa się zablokowanego stawu ani przegrzania,
+* runner wymagający odczytu nie uruchomi się na takim robocie.
+
 ## Interfejsy (propozycje)
 
-* **Stan stawu:** pozycja, prędkość, obciążenie, temperatura, napięcie oraz
+* **Stan stawu:** pozycja (zmierzona lub szacowana), prędkość, obciążenie, temperatura, napięcie oraz
   znacznik, czy odczyt jest świeży.
 * **Komenda stawu:** pozycja docelowa, limit prędkości, limit momentu,
   włączenie napędu. Backend deklaruje możliwości, więc robot z napędami
@@ -137,7 +176,8 @@ ustalenia; na start z lokalnego katalogu buildu.
 1. Działające SDK z `meta-beta` (C++, ROS 2, YARP, Qt; `tools/sdk-check`).
 2. Repo, kontener, build x86 i ARM, przykładowy program, deploy i rollback.
 3. Rdzeń: stany, runnery, bezpieczeństwo, moduły i nadzorca, backend zastępczy; testy bez sprzętu.
-4. Naprawa `st-servo-driver` i symulowana magistrala.
+4. Pierwsze sterowniki (kolejność wg sprzętu) i ich symulowane odpowiedniki.
+   Dla serw ST bazą może być naprawiony `st-servo-driver`.
 5. MuJoCo z modelem zastępczym, wirtualny gamepad, most ROS 2.
 6. Model Beta 2, pomiary serw, test na robocie.
 
@@ -148,8 +188,9 @@ zbudować dla ARM.
 ## Otwarte (potrzebne od Ciebie)
 
 * Model Beta 2 i Bety: CAD z masami, URDF/MJCF, liczba i układ stawów.
-* Rodzaj napędów w każdym robocie (zakładam ST3215/ST3025).
-* Zgoda na pracę w `st-servo-driver`.
+* Modele serw w Beta 2.
+* Beta: modele serw PWM i czym są sterowane (np. płytka PCA9685 po I2C, inna
+  płytka albo piny Pi).
 
 ## Zostawione wykonawcy
 
