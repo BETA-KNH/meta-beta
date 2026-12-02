@@ -60,13 +60,15 @@ The first boot takes a few minutes (the home partition grows to fill the eMMC).
 |---|---|
 | `rpiboot` waits forever | jumper on the right pins, fitted before power; other cable/port; no hub; `lsusb` should list a Broadcom device |
 | No new disk | wait 10 s, `sudo dmesg -w` while reconnecting |
-| Powered but no hotspot | jumper removed? give the first boot 3 minutes; connect a UART console |
+| Powered but no hotspot | jumper removed? give the first boot 3 minutes; connect a serial console (below) |
 | Never boots without UART | known CM5 U-Boot autoboot issue, worked around with `CONFIG_BOOTDELAY=-2`; report it if it still happens |
 
-Serial console: 115200 8N1 (`console=serial0`). Which pins carry `serial0` on
-the CM5 IO Board has not been verified on hardware yet; try GPIO14/15 (header
-pins 8 TX, 10 RX, ground 6) with a 3.3 V adapter, and check the IO board
-documentation if nothing appears.
+A serial console is only needed to find out why a board does not come up:
+115200 8N1, 3.3 V adapter (`console=serial0`). On Raspberry Pi 5 class hardware
+`serial0` is expected to be the dedicated debug UART, not GPIO14/15; try the
+debug pins first and take the pinout from the CM5 IO Board datasheet. Not yet
+verified on this project's hardware. Do the first boot **without** it attached,
+because the known hang happened without a console.
 
 ## Firmware note
 
