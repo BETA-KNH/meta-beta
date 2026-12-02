@@ -76,6 +76,9 @@ class Credentials(unittest.TestCase):
 class Access(unittest.TestCase):
     def test_hotspot_subnet_only_by_default(self):
         sub = "10.42.0.1/24"
+        self.assertTrue(bn.local_allowed("10.42.0.1", "10.42.0.1"))
+        self.assertTrue(bn.local_allowed("127.0.0.1", "10.42.0.1"))
+        self.assertFalse(bn.local_allowed("10.42.0.55", "10.42.0.1"))
         self.assertTrue(bn.client_allowed("10.42.0.17", sub))
         self.assertTrue(bn.client_allowed("127.0.0.1", sub))
         self.assertFalse(bn.client_allowed("192.168.1.5", sub))

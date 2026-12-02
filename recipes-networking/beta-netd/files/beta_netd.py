@@ -217,6 +217,21 @@ def load_or_create_salt(private_path, data_path):
     return value
 
 
+def local_allowed(local_addr, ap_address, allow_lan=False):
+    """The request must arrive on the hotspot address (or loopback), so a
+    station-side network that overlaps the AP subnet cannot reach the API."""
+    if allow_lan:
+        return True
+    try:
+        ip = ipaddress.ip_address(local_addr)
+    except ValueError:
+        return False
+    return ip.is_loopback or ip == ipaddress.ip_address(ap_address)
+
+
+MAX_UPLOAD = 2 * 1024 ** 3      # hard cap on a staged bundle
+
+
 def upload_deadline(length, min_rate=64 * 1024, floor=120):
     """Seconds an upload of ``length`` bytes may take (minimum average 64 KiB/s)."""
     return max(floor, length / min_rate)
@@ -601,6 +616,8 @@ def make_handler(netd):
             """Network, Host (anti DNS-rebinding) and, for writes, CSRF checks."""
             host = self.headers.get("Host", "")
             ok = (client_allowed(self.client_address[0], cfg.ap_subnet, cfg.allow_lan)
+                  and local_allowed(self.request.getsockname()[0], cfg.ap_address,
+                                    cfg.allow_lan)
                   and host_allowed(host, netd.hostnames))
             if ok and post:
                 # A custom header forces a CORS preflight for cross-site pages,
@@ -667,7 +684,7 @@ def make_handler(netd):
 
         def _upload(self):
             try:
-                length = self._length()
+                length = self._length(MAX_UPLOAD)
             except ValueError as exc:
                 return self._send(400, {"error": str(exc)})
             if length == 0:
@@ -686,13 +703,13 @@ def make_handler(netd):
                 fd, name = tempfile.mkstemp(prefix="upload-", suffix=".raucb",
                                             dir=cfg.upload_dir)
                 path = Path(name)
-                deadline = time.monotonic() + upload_deadline(length)
+                deadline = time.monotonic() + min(upload_deadline(length), 3600)
                 remaining = length
                 with os.fdopen(fd, "wb") as fh:
                     while remaining:
                         if time.monotonic() > deadline:
                             raise TimeoutError("upload too slow")
-                        chunk = self.rfile.read(min(1 << 20, remaining))
+                        chunk = self.rfile.read1(min(1 << 20, remaining))  # one recv: deadline is rechecked often
                         if not chunk:
                             break
                         fh.write(chunk)
