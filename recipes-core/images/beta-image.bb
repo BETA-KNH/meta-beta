@@ -21,6 +21,15 @@ IMAGE_INSTALL += " \
     packagegroup-beta-dev \
 "
 
+# /etc/beta-release: which release and which meta-beta commit this rootfs is.
+# Re-evaluated on every parse so a new commit is never hidden by the cache.
+BB_DONT_CACHE = "1"
+BETA_GIT_REV = "${@bb.process.run('git describe --always --dirty --abbrev=12 2>/dev/null || echo unknown', cwd=d.getVar('BETA_LAYERDIR'))[0].strip()}"
+ROOTFS_POSTPROCESS_COMMAND += "beta_release_file;"
+beta_release_file() {
+    printf 'VERSION=%s\nGIT=%s\n' "${DISTRO_VERSION}" "${BETA_GIT_REV}" > ${IMAGE_ROOTFS}${sysconfdir}/beta-release
+}
+
 # Unique id per image build; beta-health counts failed boots per image.
 ROOTFS_POSTPROCESS_COMMAND += "beta_build_id;"
 beta_build_id() {

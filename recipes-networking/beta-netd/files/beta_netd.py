@@ -166,6 +166,82 @@ def unique_ssid(prefix, serial, visible):
     return f"{prefix}-{chars[-4:]}"             # give up: the deterministic name
 
 
+def parse_release(text):
+    """``KEY=value`` lines of /etc/beta-release."""
+    out = {}
+    for line in (text or "").splitlines():
+        key, sep, value = line.partition("=")
+        if sep and key.strip():
+            out[key.strip()] = value.strip().strip('"')
+    return out
+
+
+def parse_slots(data):
+    """Slot name, boot status and state from ``rauc status --output-format=json``."""
+    slots = []
+    for entry in data.get("slots", []) if isinstance(data, dict) else []:
+        for name, info in entry.items():
+            if info.get("bootname"):
+                slots.append({"name": info["bootname"], "boot": info.get("boot_status"),
+                              "state": info.get("state")})
+    return sorted(slots, key=lambda s: s["name"])
+
+
+def system_info(root="/"):
+    """Release, uptime, temperature, free space and health of this robot."""
+    root = Path(root)
+
+    def text(path):
+        try:
+            return (root / path).read_text()
+        except (OSError, UnicodeDecodeError):
+            return ""
+
+    release = parse_release(text("etc/beta-release"))
+    info = {"version": release.get("VERSION"), "git": release.get("GIT"),
+            "verified": (root / "var/lib/beta-health/verified").exists()}
+    try:
+        info["uptime_s"] = int(float(text("proc/uptime").split()[0]))
+    except (IndexError, ValueError):
+        info["uptime_s"] = None
+    try:
+        info["temp_c"] = round(int(text("sys/class/thermal/thermal_zone0/temp")) / 1000, 1)
+    except ValueError:
+        info["temp_c"] = None
+    for key, mount in (("free_home_mb", "home"), ("free_data_mb", "data")):
+        try:
+            info[key] = shutil.disk_usage(root / mount).free // (1024 * 1024)
+        except OSError:
+            info[key] = None
+    return info
+
+
+LOG_UNITS = ("beta-netd", "beta-access", "beta-health", "beta-usb-update@*",
+             "NetworkManager", "rauc", "rauc-mark-good", "dropbear@*")
+MAX_LOG = 2 * 1024 * 1024
+
+
+def log_commands():
+    journal = ["journalctl", "-b", "--no-pager", "-n", "3000"]
+    for unit in LOG_UNITS:
+        journal += ["-u", unit]
+    return [["cat", "/etc/beta-release"], ["rauc", "status", "--detailed"],
+            ["nmcli", "device", "status"], ["systemctl", "--failed", "--no-pager"],
+            journal, ["dmesg"]]
+
+
+def collect_logs(runner):
+    """Plain-text diagnostic report; each section capped so one cannot crowd out others."""
+    commands = log_commands()
+    cap = MAX_LOG // len(commands)
+    parts = []
+    for cmd in commands:
+        rc, out, err = runner(cmd, timeout=20)
+        body = out if rc == 0 else f"{out}\n[exit {rc}] {err}"
+        parts.append(f"===== {' '.join(cmd[:3])} =====\n{body[-cap:]}\n")
+    return "".join(parts)
+
+
 def find_bundle(root):
     """Newest ``*.raucb`` in ``root`` or ``root/beta-update`` (by name)."""
     root = Path(root)
@@ -385,6 +461,7 @@ class Netd:
         hostname = socket.gethostname().lower()
         self.hostnames = {"localhost", hostname, hostname + ".local", cfg.dns_name}
         self.update_lock = threading.Lock()
+        self.log_lock = threading.Lock()
         self.stop = threading.Event()
         self.lock = threading.RLock()       # serialises radio operations
         self.job = {"state": "idle", "message": ""}
@@ -604,7 +681,8 @@ class Netd:
             data = json.loads(out)
         except ValueError:
             return {}
-        return {"booted": data.get("booted"), "compatible": data.get("compatible")}
+        return {"booted": data.get("booted"), "compatible": data.get("compatible"),
+                "slots": parse_slots(data)}
 
     # -- policy loop ---------------------------------------------------------
 
@@ -678,6 +756,7 @@ class Netd:
             "job": self.job,
             "update": self.update,
             "rauc": self.rauc_status(),
+            "system": system_info(),
         }
 
 
@@ -746,6 +825,17 @@ def make_handler(netd):
                     self._send(404, {"error": "ui not installed"})
             elif self.path == "/api/status":
                 self._send(200, netd.status())
+            elif self.path == "/api/logs":
+                # custom header: only the panel's own script, never a plain link
+                if self.headers.get("X-Beta-Request") != "1":
+                    return self._send(403, {"error": "forbidden"})
+                if not netd.log_lock.acquire(blocking=False):
+                    return self._send(409, {"error": "log report already running"})
+                try:
+                    report = collect_logs(run)
+                finally:
+                    netd.log_lock.release()
+                self._send(200, report.encode(errors="replace"), "text/plain; charset=utf-8")
             elif self.path == "/api/networks":
                 self._send(200, {"networks": netd.scan()})
             else:

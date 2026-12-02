@@ -433,5 +433,29 @@ class UniqueSsidTests(unittest.TestCase):
         self.assertEqual(bn.unique_ssid("beta-robot", "ab", taken), "beta-robot-AB-3")
 
 
+class SystemInfoTests(unittest.TestCase):
+    def test_release_and_slots(self):
+        self.assertEqual(bn.parse_release("VERSION=0.1.0\nGIT=abc\njunk\n"),
+                         {"VERSION": "0.1.0", "GIT": "abc"})
+        data = {"slots": [{"rootfs.1": {"bootname": "B", "boot_status": "bad", "state": "inactive"}},
+                          {"rootfs.0": {"bootname": "A", "boot_status": "good", "state": "booted"}},
+                          {"data.0": {}}]}
+        self.assertEqual([(x["name"], x["boot"]) for x in bn.parse_slots(data)],
+                         [("A", "good"), ("B", "bad")])
+
+    def test_system_info_tolerates_missing_files(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            info = bn.system_info(d)
+            self.assertIsNone(info["version"])
+            self.assertIsNone(info["temp_c"])
+            self.assertFalse(info["verified"])
+
+    def test_logs_are_capped_and_survive_failures(self):
+        report = bn.collect_logs(lambda cmd, timeout=0: (1, "x" * bn.MAX_LOG, "boom"))
+        self.assertLess(len(report), bn.MAX_LOG + 4096)
+        self.assertIn("boom", report)
+
+
 if __name__ == "__main__":
     unittest.main()

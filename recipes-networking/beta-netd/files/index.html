@@ -34,6 +34,8 @@
 <section>
   <h2>Status</h2>
   <dl id="status"><dt>Loading</dt><dd>…</dd></dl>
+  <button class="secondary" id="logs">Download logs</button>
+  <span id="logmsg" class="muted"></span>
 </section>
 
 <section>
@@ -85,6 +87,15 @@ async function api(path, opts) {
 function row(k, v) { return `<dt>${k}</dt><dd>${v}</dd>`; }
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
+function systemRows(y) {
+  const up = y.uptime_s == null ? '?' : `${Math.floor(y.uptime_s / 3600)} h ${Math.floor(y.uptime_s % 3600 / 60)} min`;
+  return row('Version', esc(y.version || '?') + ' <span class="muted">' + esc(y.git || '') + '</span>') +
+    row('Health', y.verified ? '<span class="ok">verified</span>' : '<span class="err">not verified yet</span>') +
+    row('Uptime', up) +
+    row('Temperature', y.temp_c == null ? '?' : `${y.temp_c} °C`) +
+    row('Free space', `home ${y.free_home_mb ?? '?'} MB, data ${y.free_data_mb ?? '?'} MB`);
+}
+
 async function refresh() {
   const { body: s } = await api('/api/status');
   if (!s.hotspot) return;
@@ -92,7 +103,9 @@ async function refresh() {
     row('Serial', esc(s.serial)) +
     row('Hotspot', esc(s.hotspot.ssid) + (s.hotspot.up ? ` <span class="ok">on (${s.hotspot.clients} clients)</span>` : ' off')) +
     row('Network', s.sta.connected ? `<span class="ok">${esc(s.sta.connection)}</span> ${esc(s.sta.ip || '')}` : '<span class="err">not connected</span>') +
-    row('Slot', esc((s.rauc && s.rauc.booted) || '?'));
+    row('Slot', esc((s.rauc && s.rauc.booted) || '?') + ' ' +
+      ((s.rauc && s.rauc.slots) || []).map(x => `<span class="${x.boot === 'good' ? 'ok' : 'err'}">${esc(x.name)}: ${esc(x.boot || '?')}</span>`).join(' ')) +
+    systemRows(s.system || {});
   $('defaultwarn').hidden = !s.password_default;
   $('known').textContent = s.known.length ? 'Saved: ' + s.known.join(', ') : 'No saved networks';
   const j = s.job || {};
@@ -109,6 +122,18 @@ $('setpsk').onclick = async () => {
   $('pskmsg').className = ok ? 'ok' : 'err';
   $('pskmsg').textContent = ok ? 'Changed. The hotspot restarts; reconnect with the new password.' : (body.error || 'failed');
   if (ok) $('newpsk').value = '';
+};
+
+$('logs').onclick = async () => {
+  $('logmsg').textContent = 'Collecting…';
+  const r = await fetch('/api/logs', { headers: { 'X-Beta-Request': '1' } });
+  if (!r.ok) { $('logmsg').textContent = 'failed'; return; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(await r.blob());
+  a.download = 'beta-robot-logs.txt';
+  a.click();
+  URL.revokeObjectURL(a.href);
+  $('logmsg').textContent = '';
 };
 
 async function scan() {
