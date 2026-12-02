@@ -61,7 +61,7 @@ the `rm-work` fragment:
 
 ```sh
 BB_CMD=bitbake-config-build tools/bb enable-fragment meta-beta-core/beta/rm-work
-BETA_DETACH=1 tools/bb -k beta-image        # follow: podman logs -f beta-build
+BETA_DETACH=1 tools/bb -k beta-image        # follow: podman logs -f beta-build-beta2
 ```
 
 Environment variables understood by the helper scripts:
@@ -72,7 +72,7 @@ Environment variables understood by the helper scripts:
 | `DL_DIR` | `$YOCTO_ROOT/downloads` | source download cache (shared between builds) |
 | `SSTATE_DIR` | `$YOCTO_ROOT/sstate-cache` | shared state cache |
 | `BETA_SETUP` | `beta2` | which bitbake-setup directory `tools/bb` uses |
-| `BETA_DETACH` | unset | `1` = run the container in the background (`beta-build`) |
+| `BETA_DETACH` | unset | `1` = run the container in the background (`beta-build-<setup>`) |
 | `BB_CMD` | `bitbake` | run another tool, e.g. `BB_CMD=bitbake-layers tools/bb show-layers` |
 
 `tools/in-container.sh <cmd>` runs any command in the container, e.g. a shell:
@@ -212,10 +212,23 @@ See [docs/development.md](docs/development.md) (devtool deploy-target, SDK) and
 
 [docs/flashing.md](docs/flashing.md): CM5 eMMC on the CM5 IO Board (`tools/flash-cm5`).
 
-## Building the other robot
+## Building both robots
 
 ```sh
 (cd ~/yocto && ~/git/meta-beta/tools/in-container.sh bitbake-setup init --non-interactive \
     ~/git/meta-beta/beta-os.conf.json beta1)
 BETA_SETUP=beta1 tools/bb beta-image update-bundle
 ```
+
+Each setup has its own build directory and output, so one never overwrites the
+other; only downloads and the sstate cache are shared:
+
+| Robot | Build directory | Images |
+|---|---|---|
+| Beta 2 | `~/yocto/bitbake-builds/beta2` | `build/tmp/deploy/images/raspberrypi5/` |
+| Beta | `~/yocto/bitbake-builds/beta1` | `build/tmp/deploy/images/raspberrypi4-64/` |
+
+Both can run at once (`BETA_DETACH=1`, one container per setup), but they share
+CPU and RAM, so together they are not faster than one after the other. Do not
+switch branches or edit layer files while a build runs; use a second
+`git worktree` for that.

@@ -8,4 +8,5 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 exec "$here/in-container.sh" bash -c '
     args=("$@"); set --
     . "$YOCTO_ROOT/bitbake-builds/${BETA_SETUP:-beta2}/build/init-build-env" >/dev/null
+    export BB_ENV_PASSTHROUGH_ADDITIONS="${BB_ENV_PASSTHROUGH_ADDITIONS:-} BETA_GIT_REV"
     exec ${BB_CMD:-bitbake} "${args[@]}"' bb "$@"

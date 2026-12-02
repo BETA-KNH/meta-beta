@@ -15,16 +15,26 @@ tty_args=()
 [ -t 0 ] && [ -t 1 ] && tty_args=(-it)
 
 # BETA_DETACH=1 runs the container in the background (survives the calling
-# shell; follow with "podman logs -f beta-build"). Long builds should use this:
+# shell; follow with "podman logs -f beta-build-<setup>"). One name per setup,
+# so a build of one robot never replaces a running build of another. Long builds should use this:
 # a foreground "podman run" owns the container's network, so killing it breaks
 # downloads even though the container keeps running.
 run_args=(--rm "${tty_args[@]}")
 if [ "${BETA_DETACH:-}" = 1 ]; then
-    run_args=(-d --replace --name "${BETA_CONTAINER_NAME:-beta-build}")
+    name=${BETA_CONTAINER_NAME:-beta-build-${BETA_SETUP:-beta2}}
+    if [ "$(podman inspect --format '{{.State.Running}}' "$name" 2>/dev/null)" = true ]; then
+        echo "$name is still running; wait for it or: podman stop $name" >&2
+        exit 1
+    fi
+    run_args=(-d --replace --name "$name")
 fi
 
 # Pass selected variables through only when they are set.
 env_args=()
+# The meta-beta revision is fixed when the container starts: committing while a
+# build runs must not change task hashes underneath it.
+BETA_GIT_REV=${BETA_GIT_REV:-$(git -C "$LAYER_DIR" describe --always --dirty --abbrev=12 2>/dev/null || echo unknown)}
+env_args+=(-e "BETA_GIT_REV=$BETA_GIT_REV")
 for v in BETA_SETUP BB_CMD; do
     [ -n "${!v:-}" ] && env_args+=(-e "$v=${!v}")
 done

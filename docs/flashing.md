@@ -1,4 +1,16 @@
-# Flashing a Compute Module 5 (eMMC) on the CM5 IO Board
+# Flashing a robot
+
+## Beta (Raspberry Pi 4B): SD card
+
+Assumes the Pi 4B boots from an SD card. Build `beta1` (README), put the card in
+the PC and run, with `/dev/sdX` checked with `lsblk`:
+
+```sh
+IMAGE=~/yocto/bitbake-builds/beta1/build/tmp/deploy/images/raspberrypi4-64/beta-image-raspberrypi4-64.rootfs.wic.bz2
+bzcat "$IMAGE" | sudo dd of=/dev/sdX bs=4M iflag=fullblock conv=fsync status=progress
+```
+
+## Beta 2: Compute Module 5 (eMMC) on the CM5 IO Board
 
 For the CM5 with eMMC (not the Lite). Needed once per robot, and again when
 something outside the rootfs changes (firmware, `config.txt`, overlays,
