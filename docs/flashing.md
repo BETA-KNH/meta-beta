@@ -70,6 +70,12 @@ debug pins first and take the pinout from the CM5 IO Board datasheet. Not yet
 verified on this project's hardware. Do the first boot **without** it attached,
 because the known hang happened without a console.
 
+Without a serial adapter: connect a monitor to HDMI before powering on; kernel
+and systemd messages appear there (there is no password login on that screen).
+A blank screen means little, because early boot output may not reach HDMI. The
+eMMC can also be exposed again with the jumper and `tools/flash-cm5 boot` and its
+partitions read on the PC to see how far the boot got.
+
 ## Firmware note
 
 The module's bootloader EEPROM is not touched by these steps. A factory CM5 is
