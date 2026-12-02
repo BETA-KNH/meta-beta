@@ -420,5 +420,18 @@ class HotspotPasswordTests(unittest.TestCase):
             self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
 
 
+class UniqueSsidTests(unittest.TestCase):
+    def test_free(self):
+        self.assertEqual(bn.unique_ssid("beta-robot", "10000000abcd1234", []), "beta-robot-1234")
+
+    def test_collision_uses_more_serial(self):
+        self.assertEqual(bn.unique_ssid("beta-robot", "10000000abcd1234", ["beta-robot-1234"]),
+                         "beta-robot-D1234")
+
+    def test_exhausted_appends_counter(self):
+        taken = [f"beta-robot-{'AB'[-n:]}" for n in range(1, 3)] + ["beta-robot-AB", "beta-robot-AB-2"]
+        self.assertEqual(bn.unique_ssid("beta-robot", "ab", taken), "beta-robot-AB-3")
+
+
 if __name__ == "__main__":
     unittest.main()

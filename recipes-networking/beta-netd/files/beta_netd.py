@@ -149,6 +149,20 @@ def ap_credentials(serial, salt, prefix="beta-robot"):
     return f"{prefix}-{suffix}", password
 
 
+def unique_ssid(prefix, serial, visible):
+    """Hotspot SSID not already on air: last 4 serial characters, more if taken."""
+    chars = "".join(c for c in serial if c.isalnum()).upper() or "0000"
+    taken = set(visible)
+    for n in range(4, len(chars) + 1):
+        name = f"{prefix}-{chars[-n:]}"
+        if name not in taken:
+            return name
+    base, i = f"{prefix}-{chars}", 2
+    while f"{base}-{i}" in taken:
+        i += 1
+    return f"{base}-{i}"
+
+
 def find_bundle(root):
     """Newest ``*.raucb`` in ``root`` or ``root/beta-update`` (by name)."""
     root = Path(root)
@@ -438,6 +452,11 @@ class Netd:
 
     def bring_up_ap(self):
         with self.lock:
+            try:
+                visible = [n["ssid"] for n in self.scan()]
+                self.ssid = unique_ssid(self.cfg.ssid_prefix, self.serial, visible)
+            except Exception as exc:              # scanning is best effort
+                log.warning("SSID collision check skipped: %s", exc)
             log.info("bringing up hotspot %s (mode=%s)", self.ssid, self.mode)
             try:
                 self._ensure_ap_profile()
