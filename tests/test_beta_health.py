@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location(
-    "beta_health", ROOT / "recipes-core/beta-health/files/beta_health.py")
+    "beta_health", ROOT / "meta-beta-core/recipes-core/beta-health/files/beta_health.py")
 bh = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bh)
 

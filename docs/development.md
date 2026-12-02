@@ -14,7 +14,7 @@ machine that needs internet for the build.
 ```sh
 export BB_CMD=devtool
 tools/bb modify servo-sensei          # sources in build/workspace/sources/servo-sensei
-$EDITOR ~/yocto/bitbake-builds/beta-os/build/workspace/sources/servo-sensei
+$EDITOR ~/yocto/bitbake-builds/beta2/build/workspace/sources/servo-sensei
 tools/bb build servo-sensei
 
 BETA_SSH=1 tools/bb deploy-target -n servo-sensei root@192.168.1.50   # list files only
@@ -36,7 +36,7 @@ A new program: `tools/bb add <name> <source dir or git URL>`.
 These are single files, so copying is enough:
 
 ```sh
-scp -O recipes-networking/beta-netd/files/beta_netd.py root@<robot>:/usr/sbin/beta-netd
+scp -O meta-beta-core/recipes-networking/beta-netd/files/beta_netd.py root@<robot>:/usr/sbin/beta-netd
 ssh root@<robot> systemctl restart beta-netd
 ```
 
@@ -48,7 +48,7 @@ code on a robot you reach over WiFi.
 
 ```sh
 tools/bb beta-image -c populate_sdk
-ls ~/yocto/bitbake-builds/beta-os/build/tmp/deploy/sdk/
+ls ~/yocto/bitbake-builds/beta2/build/tmp/deploy/sdk/
 sh <installer>.sh -d ~/beta-sdk        # on a Linux x86_64 machine
 . ~/beta-sdk/environment-setup-*
 ```

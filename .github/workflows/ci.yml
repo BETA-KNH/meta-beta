@@ -18,13 +18,17 @@ jobs:
       - name: Shell scripts
         run: |
           bash -n tools/bb tools/in-container.sh tools/flash-cm5 tools/rauc-keys
-          sh -n recipes-networking/beta-netd/files/beta-usb-update
+          sh -n meta-beta-core/recipes-networking/beta-netd/files/beta-usb-update
 
   # Fetches every layer at the pinned revisions and parses all recipes. Catches
   # broken syntax, missing files and layer compatibility; it does not build.
   parse:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        robot: [beta2, beta1]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -45,9 +49,9 @@ jobs:
           cd "$HOME/yocto"
           bitbake-setup init --non-interactive \
             --source-overrides "$GITHUB_WORKSPACE/meta-beta/beta-os.revisions.json" \
-            "$GITHUB_WORKSPACE/meta-beta/beta-os.conf.json" beta-os
+            "$GITHUB_WORKSPACE/meta-beta/beta-os.conf.json" ${{ matrix.robot }}
       - name: Parse all recipes
         run: |
-          . "$HOME/yocto/bitbake-builds/beta-os/build/init-build-env"
+          . "$HOME/yocto/bitbake-builds/${{ matrix.robot }}/build/init-build-env"
           bitbake -p
-          bitbake -e beta-image | grep -E '^(DISTRO_VERSION|BETA_GIT_REV)='
+          bitbake -e beta-image | grep -E '^(DISTRO_VERSION|BETA_GIT_REV|BETA_COMPATIBLE|MACHINE)='

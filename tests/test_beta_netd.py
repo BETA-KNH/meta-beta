@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-SRC = Path(__file__).resolve().parent.parent / "recipes-networking/beta-netd/files/beta_netd.py"
+SRC = Path(__file__).resolve().parent.parent / "meta-beta-core/recipes-networking/beta-netd/files/beta_netd.py"
 spec = importlib.util.spec_from_file_location("beta_netd", SRC)
 bn = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bn)

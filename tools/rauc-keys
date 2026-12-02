@@ -12,7 +12,7 @@
 #                                  primary CA key is lost or compromised)
 #
 # Devices trust every CA in keyring.pem (copy it to
-# recipes-core/rauc/files/ca.cert.pem). Shipping both CAs means losing one CA
+# meta-beta-core/recipes-core/rauc/files/ca.cert.pem). Shipping both CAs means losing one CA
 # key no longer forces a reflash. CA keys are encrypted with a passphrase
 # (prompted, or RAUC_CA_PASS for scripting); signing keys are not, because
 # bitbake must use them non-interactively.
@@ -82,7 +82,7 @@ case "$cmd" in
         cat >&2 <<EOF
 
 Next steps (docs/access.md, "RAUC keys"):
-  cp $dir/keyring.pem recipes-core/rauc/files/ca.cert.pem      # commit this
+  cp $dir/keyring.pem meta-beta-core/recipes-core/rauc/files/ca.cert.pem      # commit this
   cp $dir/signing.key.pem $dir/signing.cert.pem files/rauc-keys/  # never commit
   Store ca-primary.key.pem and ca-backup.key.pem OFFLINE in two different
   places together with their passphrases, then delete them from this machine.

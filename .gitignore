@@ -6,8 +6,8 @@ rauc-prod.*
 
 # Local build artefacts / credentials
 files/rauc-keys/*.pem
-recipes-core/networking/files/*.nmconnection
-recipes-networking/beta-netd/files/ap-salt
+meta-beta-core/recipes-core/networking/files/*.nmconnection
+meta-beta-core/recipes-networking/beta-netd/files/ap-salt
 
 # Python bytecode
 __pycache__/

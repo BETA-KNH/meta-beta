@@ -10,7 +10,7 @@ set -euo pipefail
 
 YOCTO_ROOT=${YOCTO_ROOT:-$HOME/yocto}
 USBBOOT_DIR=${USBBOOT_DIR:-$YOCTO_ROOT/usbboot}
-IMAGE=${IMAGE:-$YOCTO_ROOT/bitbake-builds/beta-os/build/tmp/deploy/images/raspberrypi5/beta-image-raspberrypi5.rootfs.wic.bz2}
+IMAGE=${IMAGE:-$YOCTO_ROOT/bitbake-builds/beta2/build/tmp/deploy/images/raspberrypi5/beta-image-raspberrypi5.rootfs.wic.bz2}
 
 die() { echo "flash-cm5: $*" >&2; exit 1; }
 

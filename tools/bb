@@ -7,5 +7,5 @@ set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 exec "$here/in-container.sh" bash -c '
     args=("$@"); set --
-    . "$YOCTO_ROOT/bitbake-builds/${BETA_SETUP:-beta-os}/build/init-build-env" >/dev/null
+    . "$YOCTO_ROOT/bitbake-builds/${BETA_SETUP:-beta2}/build/init-build-env" >/dev/null
     exec ${BB_CMD:-bitbake} "${args[@]}"' bb "$@"

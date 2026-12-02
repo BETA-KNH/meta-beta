@@ -20,8 +20,8 @@ def load(name, path):
     return mod
 
 
-ba = load("beta_access", ROOT / "recipes-core/beta-access/files/beta_access.py")
-bn = load("beta_netd", ROOT / "recipes-networking/beta-netd/files/beta_netd.py")
+ba = load("beta_access", ROOT / "meta-beta-core/recipes-core/beta-access/files/beta_access.py")
+bn = load("beta_netd", ROOT / "meta-beta-core/recipes-networking/beta-netd/files/beta_netd.py")
 creds = load("beta_credentials", ROOT / "tools/beta-credentials")
 
 # throw-away public keys (private halves discarded)

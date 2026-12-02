@@ -13,6 +13,19 @@ The build environment is described by [`beta-os.conf.json`](beta-os.conf.json)
 and driven by [`bitbake-setup`](https://docs.yoctoproject.org/bitbake/dev/bitbake-user-manual/bitbake-user-manual-environment-setup.html).
 There is no hand-edited `local.conf` / `bblayers.conf` and no poky checkout.
 
+## Structure: OS, platform, robot
+
+| Layer | Contains | Changes with |
+|---|---|---|
+| `meta-beta-core` | distro, image, bundle, network/access/health services, middleware | nothing: shared by all robots |
+| `meta-beta-rpi` | Raspberry Pi boot chain, A/B layout, WiFi firmware | the board family |
+| `meta-robot-beta2` | Beta 2 (CM5): DSI touch panel, I2C overlays, servo software | that robot |
+| `meta-robot-beta` | Beta (Raspberry Pi 4B) | that robot |
+
+`beta-os.conf.json` has one configuration per robot (`beta2`, `beta1`); each
+picks a machine, the platform layer and one robot layer. See
+[docs/porting.md](docs/porting.md) to add a robot or a platform.
+
 ## Quick start
 
 Everything runs inside a Debian 13 container so the result does not depend on
@@ -29,17 +42,17 @@ podman build -t beta-yocto:trixie -f tools/Containerfile tools
 # 2. bitbake-setup tool (BitBake 2.18 matches wrynose)
 git clone -b 2.18 https://git.openembedded.org/bitbake ~/yocto/bitbake
 
-# 3. fetch all layers and create ~/yocto/bitbake-builds/beta-os
+# 3. fetch all layers and create ~/yocto/bitbake-builds/beta2
 #    (bitbake-setup creates bitbake-builds/ in the current directory)
 (cd ~/yocto && ~/git/meta-beta/tools/in-container.sh bitbake-setup init --non-interactive \
-    ~/git/meta-beta/beta-os.conf.json beta-os)
+    ~/git/meta-beta/beta-os.conf.json beta2)
 
 # 4. build
 tools/bb beta-image
 ```
 
 Results land in
-`~/yocto/bitbake-builds/beta-os/build/tmp/deploy/images/raspberrypi5/`
+`~/yocto/bitbake-builds/beta2/build/tmp/deploy/images/raspberrypi5/`
 (`beta-image-raspberrypi5.rootfs.wic.bz2` + `.wic.bmap` for flashing).
 
 A cold build of the full image is long (many hours on 6 cores) and large. For
@@ -47,7 +60,7 @@ that, run it detached so it does not depend on your shell, and save disk with
 the `rm-work` fragment:
 
 ```sh
-BB_CMD=bitbake-config-build tools/bb enable-fragment meta-beta/beta/rm-work
+BB_CMD=bitbake-config-build tools/bb enable-fragment meta-beta-core/beta/rm-work
 BETA_DETACH=1 tools/bb -k beta-image        # follow: podman logs -f beta-build
 ```
 
@@ -58,7 +71,7 @@ Environment variables understood by the helper scripts:
 | `YOCTO_ROOT` | `~/yocto` | where bitbake, build dirs, downloads and sstate live |
 | `DL_DIR` | `$YOCTO_ROOT/downloads` | source download cache (shared between builds) |
 | `SSTATE_DIR` | `$YOCTO_ROOT/sstate-cache` | shared state cache |
-| `BETA_SETUP` | `beta-os` | which bitbake-setup directory `tools/bb` uses |
+| `BETA_SETUP` | `beta2` | which bitbake-setup directory `tools/bb` uses |
 | `BETA_DETACH` | unset | `1` = run the container in the background (`beta-build`) |
 | `BB_CMD` | `bitbake` | run another tool, e.g. `BB_CMD=bitbake-layers tools/bb show-layers` |
 
@@ -75,7 +88,7 @@ reproducible build pass it to `init`:
 ```sh
 cd ~/yocto && ~/git/meta-beta/tools/in-container.sh bitbake-setup init --non-interactive \
     --source-overrides ~/git/meta-beta/beta-os.revisions.json \
-    ~/git/meta-beta/beta-os.conf.json beta-os
+    ~/git/meta-beta/beta-os.conf.json beta2
 ```
 
 | Layer | Source | Used for |
@@ -95,7 +108,7 @@ cd ~/yocto && ~/git/meta-beta/tools/in-container.sh bitbake-setup init --non-int
 
 Settings that used to live in `local.conf` are now configuration fragments
 (`conf/fragments/`). `beta-os.conf.json` enables `machine/raspberrypi5`,
-`distro/beta-os` and `meta-beta/beta/build-defaults`. To add more:
+`distro/beta-os`, the platform and robot fragments, and `meta-beta-core/beta/build-defaults`. To add more:
 
 ```sh
 BB_CMD=bitbake-config-build tools/bb list-fragments
@@ -116,7 +129,7 @@ python3 -I -m unittest discover -s tests
 ## Access to a robot
 
 Root logs in over SSH with keys only; there is no root password. Team keys
-are baked in from `recipes-core/beta-access/files/authorized_keys` and rotated
+are baked in from `meta-beta-core/recipes-core/beta-access/files/authorized_keys` and rotated
 by updates. A new robot is provisioned by writing its hotspot password and
 your key to the boot partition after flashing:
 
@@ -139,17 +152,17 @@ a udev rule installs `*.raucb` bundles found on USB sticks.
 * **RAUC signing key** in `files/rauc-keys/` (`*.pem` is gitignored).
   `update-bundle` needs `signing.key.pem` and `signing.cert.pem` (or set
   `RAUC_KEY_FILE`/`RAUC_CERT_FILE`). Devices only accept bundles whose signing
-  certificate chains to a CA in `recipes-core/rauc/files/ca.cert.pem`. Create
+  certificate chains to a CA in `meta-beta-core/recipes-core/rauc/files/ca.cert.pem`. Create
   the CAs and the signing key with `tools/rauc-keys` (see
   [docs/access.md](docs/access.md#rauc-keys)). The example keys shipped in
   meta-rauc-community are public: never use them for real devices.
 
-* **Hotspot salt** `recipes-networking/beta-netd/files/ap-salt` (gitignored,
+* **Hotspot salt** `meta-beta-core/recipes-networking/beta-netd/files/ap-salt` (gitignored,
   legacy, not recommended): image-wide secret from which every robot's hotspot
   password is derived. It ships in every image, bundle and package, so one
   leak exposes all hotspots. Provision per-robot passwords instead.
 
-* **WiFi profiles** in `recipes-core/networking/files/*.nmconnection`
+* **WiFi profiles** in `meta-beta-core/recipes-core/networking/files/*.nmconnection`
   (gitignored, contain passwords). Every profile found there is installed into
   `/etc/NetworkManager/system-connections/`; with none present the image still
   builds. Template:
@@ -198,3 +211,11 @@ See [docs/development.md](docs/development.md) (devtool deploy-target, SDK) and
 ## Flashing a robot
 
 [docs/flashing.md](docs/flashing.md): CM5 eMMC on the CM5 IO Board (`tools/flash-cm5`).
+
+## Building the other robot
+
+```sh
+(cd ~/yocto && ~/git/meta-beta/tools/in-container.sh bitbake-setup init --non-interactive \
+    ~/git/meta-beta/beta-os.conf.json beta1)
+BETA_SETUP=beta1 tools/bb beta-image update-bundle
+```

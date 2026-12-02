@@ -1,6 +1,6 @@
 {
     "version": "1.0",
-    "description": "Beta OS - Raspberry Pi CM5 / Pi 5 humanoid robot image (Yocto 6.0 wrynose, RAUC A/B OTA)",
+    "description": "Beta OS - robot operating system on Yocto 6.0 wrynose with RAUC A/B OTA",
     "sources": {
         "bitbake": {
             "git-remote": {
@@ -86,8 +86,8 @@
     "bitbake-setup": {
         "configurations": [
             {
-                "name": "beta-os",
-                "description": "Beta OS image for Raspberry Pi 5 / CM5 (beta-image)",
+                "name": "beta2",
+                "description": "Beta 2 robot (Compute Module 5)",
                 "bb-layers": [
                     "openembedded-core/meta",
                     "meta-raspberrypi",
@@ -105,7 +105,9 @@
                     "meta-ros/meta-ros2-jazzy"
                 ],
                 "bb-layers-file-relative": [
-                    "."
+                    "meta-beta-core",
+                    "meta-beta-rpi",
+                    "meta-robot-beta2"
                 ],
                 "bb-env-passthrough-additions": [
                     "DL_DIR",
@@ -114,9 +116,48 @@
                 "oe-fragments": [
                     "machine/raspberrypi5",
                     "distro/beta-os",
-                    "meta-beta/beta/build-defaults"
+                    "meta-beta-core/beta/build-defaults",
+                    "meta-beta-rpi/platform/rpi-ab",
+                    "meta-robot-beta2/robot/beta2"
                 ],
-                "setup-dir-name": "beta-os"
+                "setup-dir-name": "beta2"
+            },
+            {
+                "name": "beta1",
+                "description": "Beta robot (Raspberry Pi 4B)",
+                "bb-layers": [
+                    "openembedded-core/meta",
+                    "meta-raspberrypi",
+                    "meta-openembedded/meta-oe",
+                    "meta-openembedded/meta-python",
+                    "meta-openembedded/meta-multimedia",
+                    "meta-openembedded/meta-networking",
+                    "meta-rauc",
+                    "meta-rauc-community/meta-rauc-raspberrypi",
+                    "meta-qt6",
+                    "meta-wayland",
+                    "meta-webkit",
+                    "meta-ros/meta-ros-common",
+                    "meta-ros/meta-ros2",
+                    "meta-ros/meta-ros2-jazzy"
+                ],
+                "bb-layers-file-relative": [
+                    "meta-beta-core",
+                    "meta-beta-rpi",
+                    "meta-robot-beta"
+                ],
+                "bb-env-passthrough-additions": [
+                    "DL_DIR",
+                    "SSTATE_DIR"
+                ],
+                "oe-fragments": [
+                    "machine/raspberrypi4-64",
+                    "distro/beta-os",
+                    "meta-beta-core/beta/build-defaults",
+                    "meta-beta-rpi/platform/rpi-ab",
+                    "meta-robot-beta/robot/beta1"
+                ],
+                "setup-dir-name": "beta1"
             }
         ]
     }

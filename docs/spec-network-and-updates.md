@@ -50,7 +50,7 @@ validated on a real CM5. Target: CM5 without Ethernet; WiFi is the only link.
 * `brcmfmac` AP+STA behaviour (virtual interface creation, channel switching)
   can only be validated on real CM5 hardware; keep a plain "AP only when no
   network" mode as a fallback switch.
-* Bundle signing: devices verify against `recipes-core/rauc/files/ca.cert.pem`;
+* Bundle signing: devices verify against `meta-beta-core/recipes-core/rauc/files/ca.cert.pem`;
   a matching signing key is needed to produce installable bundles.
 
 ## Hardware notes for the next PCB revision
@@ -64,7 +64,7 @@ validated on a real CM5. Target: CM5 without Ethernet; WiFi is the only link.
 
 | Piece | Where |
 |---|---|
-| Daemon, HTTP API, policy | `recipes-networking/beta-netd/files/beta_netd.py` (installed as `/usr/sbin/beta-netd`) |
+| Daemon, HTTP API, policy | `meta-beta-core/recipes-networking/beta-netd/files/beta_netd.py` (installed as `/usr/sbin/beta-netd`) |
 | Web UI (offline, no external assets) | `.../files/index.html` -> `/usr/share/beta-netd/` |
 | Config | `/etc/beta-netd.conf` (`mode`, `country`, `grace_s`, `idle_off_s`, `allow_lan`, ...) |
 | USB update | `90-beta-usb-update.rules` -> `beta-usb-update@<part>.service` -> `/usr/libexec/beta-usb-update` |

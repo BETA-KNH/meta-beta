@@ -44,12 +44,12 @@ a network it has joined, then log in with **SSH keys only**.
 
 | Item | Where | Tracked in git |
 |---|---|---|
-| Team SSH public keys | `recipes-core/beta-access/files/authorized_keys` | yes (public keys only) |
-| Revoked SSH keys | `recipes-core/beta-access/files/revoked_keys` | yes |
-| RAUC device keyring (CA certs) | `recipes-core/rauc/files/ca.cert.pem` | yes |
+| Team SSH public keys | `meta-beta-core/recipes-core/beta-access/files/authorized_keys` | yes (public keys only) |
+| Revoked SSH keys | `meta-beta-core/recipes-core/beta-access/files/revoked_keys` | yes |
+| RAUC device keyring (CA certs) | `meta-beta-core/recipes-core/rauc/files/ca.cert.pem` | yes |
 | RAUC signing key + cert | `files/rauc-keys/signing.{key,cert}.pem` or `RAUC_KEY_FILE`/`RAUC_CERT_FILE` | **no** |
-| Lab WiFi profiles | `recipes-core/networking/files/*.nmconnection` | **no** |
-| Hotspot salt (legacy) | `recipes-networking/beta-netd/files/ap-salt` | **no**, and not recommended |
+| Lab WiFi profiles | `meta-beta-core/recipes-core/networking/files/*.nmconnection` | **no** |
+| Hotspot salt (legacy) | `meta-beta-core/recipes-networking/beta-netd/files/ap-salt` | **no**, and not recommended |
 
 Everything baked into the image is readable by anyone who gets the image, a
 `.raucb` bundle or an `.ipk` from the package feed (`beta-feed.conf` serves
@@ -120,7 +120,7 @@ trusted machine:
 
 ```sh
 tools/in-container.sh tools/rauc-keys init ~/beta-rauc-pki   # OpenSSL >= 3.4
-cp ~/beta-rauc-pki/keyring.pem recipes-core/rauc/files/ca.cert.pem      # commit
+cp ~/beta-rauc-pki/keyring.pem meta-beta-core/recipes-core/rauc/files/ca.cert.pem      # commit
 cp ~/beta-rauc-pki/signing.{key,cert}.pem files/rauc-keys/               # never commit
 ```
 
