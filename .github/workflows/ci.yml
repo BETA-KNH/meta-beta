@@ -42,11 +42,8 @@ jobs:
       - name: Set up layers
         run: |
           export PATH="$HOME/yocto/bitbake/bin:$PATH"
-          export YOCTO_ROOT="$HOME/yocto"
-          cd "$YOCTO_ROOT"
-          bitbake-setup --setting default top-dir-prefix "$HOME" \
-            --setting default top-dir-name yocto \
-            init --non-interactive \
+          cd "$HOME/yocto"
+          bitbake-setup init --non-interactive \
             --source-overrides "$GITHUB_WORKSPACE/meta-beta/beta-os.revisions.json" \
             "$GITHUB_WORKSPACE/meta-beta/beta-os.conf.json" beta-os
       - name: Parse all recipes

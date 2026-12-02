@@ -29,9 +29,10 @@ podman build -t beta-yocto:trixie -f tools/Containerfile tools
 # 2. bitbake-setup tool (BitBake 2.18 matches wrynose)
 git clone -b 2.18 https://git.openembedded.org/bitbake ~/yocto/bitbake
 
-# 3. fetch all layers and create the build directory
-tools/in-container.sh bitbake-setup init --non-interactive \
-    $PWD/beta-os.conf.json beta-os
+# 3. fetch all layers and create ~/yocto/bitbake-builds/beta-os
+#    (bitbake-setup creates bitbake-builds/ in the current directory)
+(cd ~/yocto && ~/git/meta-beta/tools/in-container.sh bitbake-setup init --non-interactive \
+    ~/git/meta-beta/beta-os.conf.json beta-os)
 
 # 4. build
 tools/bb beta-image
@@ -72,8 +73,9 @@ committed as [`beta-os.revisions.json`](beta-os.revisions.json). For a
 reproducible build pass it to `init`:
 
 ```sh
-tools/in-container.sh bitbake-setup init --non-interactive \
-    --source-overrides $PWD/beta-os.revisions.json $PWD/beta-os.conf.json beta-os
+cd ~/yocto && ~/git/meta-beta/tools/in-container.sh bitbake-setup init --non-interactive \
+    --source-overrides ~/git/meta-beta/beta-os.revisions.json \
+    ~/git/meta-beta/beta-os.conf.json beta-os
 ```
 
 | Layer | Source | Used for |
