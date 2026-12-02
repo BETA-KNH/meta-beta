@@ -7,3 +7,6 @@ dtparam=i2c_arm=on\n\
 dtoverlay=i2c2-pi5\n\
 dtoverlay=i2c3-pi5\n\
 "
+
+# Serial console on GPIO14/15 (see conf/fragments/robot/beta2.conf)
+RPI_EXTRA_CONFIG:append = "\ndtparam=uart0_console\n"

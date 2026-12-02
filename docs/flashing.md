@@ -64,17 +64,22 @@ The first boot takes a few minutes (the home partition grows to fill the eMMC).
 | Never boots without UART | known CM5 U-Boot autoboot issue, worked around with `CONFIG_BOOTDELAY=-2`; report it if it still happens |
 
 A serial console is only needed to find out why a board does not come up:
-115200 8N1, 3.3 V adapter (`console=serial0`). On Raspberry Pi 5 class hardware
-`serial0` is expected to be the dedicated debug UART, not GPIO14/15; try the
-debug pins first and take the pinout from the CM5 IO Board datasheet. Not yet
-verified on this project's hardware. Do the first boot **without** it attached,
-because the known hang happened without a console.
+115200 8N1, **3.3 V** USB-TTL adapter.
 
-Without a serial adapter: connect a monitor to HDMI before powering on; kernel
-and systemd messages appear there (there is no password login on that screen).
-A blank screen means little, because early boot output may not reach HDMI. The
-eMMC can also be exposed again with the jumper and `tools/flash-cm5 boot` and its
-partitions read on the PC to see how far the boot got.
+| Adapter | CM5 IO Board 40-pin header |
+|---|---|
+| RX | pin 8 (GPIO14, the robot's TX) |
+| TX | pin 10 (GPIO15, the robot's RX) |
+| GND | pin 6 |
+
+Leave the adapter's supply pin unconnected. Beta 2 images send kernel and system
+messages there; the earliest boot stages (firmware, U-Boot) are expected to stay
+on the dedicated debug UART. Flash with `SERIAL_LOGIN=1` to also get a root shell
+(docs/access.md). None of this is verified on hardware yet.
+
+A monitor on HDMI shows kernel and systemd messages too. The eMMC can also be
+exposed again with the jumper and `tools/flash-cm5 boot` and its partitions read
+on the PC.
 
 ## Firmware note
 

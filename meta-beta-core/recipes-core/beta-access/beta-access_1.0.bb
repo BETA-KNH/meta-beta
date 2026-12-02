@@ -9,6 +9,8 @@ LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda
 SRC_URI = " \
     file://beta_access.py \
     file://beta-access.service \
+    file://beta-serial-getty \
+    file://serial-login.conf \
     file://authorized_keys \
     file://revoked_keys \
 "
@@ -32,11 +34,15 @@ do_install() {
     install -d ${D}${systemd_system_unitdir}
     install -m 0644 ${UNPACKDIR}/beta-access.service ${D}${systemd_system_unitdir}/
 
+    install -m 0755 ${UNPACKDIR}/beta-serial-getty ${D}${sbindir}/
+    install -d ${D}${systemd_system_unitdir}/serial-getty@.service.d
+    install -m 0644 ${UNPACKDIR}/serial-login.conf ${D}${systemd_system_unitdir}/serial-getty@.service.d/50-beta.conf
+
     if ! grep -qE '^[[:space:]]*[^#[:space:]]' ${UNPACKDIR}/authorized_keys; then
         bbwarn "beta-access: files/authorized_keys has no keys. Robots running this image accept SSH only with keys provisioned per device (docs/access.md)."
     fi
 }
 
-FILES:${PN} += "${datadir}/beta-access"
+FILES:${PN} += "${datadir}/beta-access ${systemd_system_unitdir}/serial-getty@.service.d"
 
-RDEPENDS:${PN} = "python3-modules"
+RDEPENDS:${PN} = "python3-modules util-linux-agetty"

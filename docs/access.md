@@ -139,6 +139,23 @@ cp ~/beta-rauc-pki/signing.{key,cert}.pem files/rauc-keys/               # never
   removed by shipping a keyring without its CA. (RAUC CRLs exist but expire
   and would block offline updates.)
 
+## Serial console
+
+Messages appear on the serial consoles (115200 8N1, 3.3 V). On Beta 2 that
+includes GPIO14 (TX, header pin 8), GPIO15 (RX, pin 10), ground pin 6.
+
+Root has no password, so nobody can log in there by default. To get a root shell
+without one, create `beta-serial-login` on the boot partition:
+
+```sh
+ssh root@<robot> touch /boot/beta-serial-login   # then reboot
+SERIAL_LOGIN=1 tools/flash-cm5 write /dev/sdX    # or while flashing
+```
+
+If the robot cannot be reached over the network, create the file on a PC with the
+eMMC exposed (docs/flashing.md). **Anyone who can reach the pins then has
+root.** Delete the file to turn it off; it survives OS updates.
+
 ## Development shortcuts
 
 `core/yocto/root-login-with-empty-password` still gives a passwordless root

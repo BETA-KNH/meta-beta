@@ -1,0 +1,11 @@
+#!/bin/sh
+# Serial console getty. Root has no password, so a login prompt there is a dead
+# end; when the marker file exists on the boot partition, root is logged in
+# directly. Creating it needs root or the boot medium itself (docs/access.md).
+marker=${BETA_SERIAL_MARKER:-/boot/beta-serial-login}
+autologin=
+[ -e "$marker" ] && autologin="--autologin root"
+# $autologin is deliberately unquoted: no argument or two
+exec ${BETA_AGETTY:-/usr/sbin/agetty} $autologin --noreset --noclear \
+    --issue-file=/etc/issue:/etc/issue.d:/run/issue.d:/usr/lib/issue.d \
+    --keep-baud 115200,57600,38400,9600 - "${1:-vt220}"

@@ -5,6 +5,7 @@
 #   tools/flash-cm5 boot           expose the eMMC as a USB disk (sudo)
 #   tools/flash-cm5 write /dev/sdX write the image to that disk (sudo, destructive)
 #
+# SERIAL_LOGIN=1 with write also enables root login on the serial console.
 # IMAGE=path overrides the image, USBBOOT_DIR the usbboot checkout.
 set -euo pipefail
 
@@ -46,8 +47,18 @@ write)
     [ "$answer" = "$dev" ] || die "aborted"
     bzcat "$IMAGE" | sudo dd of="$dev" bs=4M iflag=fullblock conv=fsync status=progress
     sudo sync
+    if [ "${SERIAL_LOGIN:-0}" = 1 ]; then
+        sudo partprobe "$dev"
+        sleep 2
+        mnt=$(mktemp -d)
+        sudo mount "${dev}1" "$mnt"
+        sudo touch "$mnt/beta-serial-login"
+        sudo umount "$mnt"
+        rmdir "$mnt"
+        echo "Root login on the serial console enabled."
+    fi
     echo "Done. Remove the jumper, unplug USB-C, then power the board."
     ;;
 *)
-    sed -n '2,9s/^# \{0,1\}//p' "$0"; exit 1 ;;
+    sed -n '2,10s/^# \{0,1\}//p' "$0"; exit 1 ;;
 esac
