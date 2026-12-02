@@ -1,5 +1,7 @@
 require recipes-core/images/core-image-base.bb
 
+inherit beta-sdk
+
 # No root password: root logs in over SSH with keys only (beta-access,
 # dropbear_%.bbappend, docs/access.md). oe-core leaves root's password field
 # as "*" unless the empty-root-password image feature is enabled. The SHA-512

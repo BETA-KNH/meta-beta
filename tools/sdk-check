@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Build every example in examples/sdk with an installed SDK and check that the
+# result is an aarch64 binary. Run inside or outside the build container:
+#   tools/sdk-check ~/beta-sdk
+set -uo pipefail
+sdk=${1:?usage: sdk-check <installed SDK directory>}
+src=$(cd "$(dirname "${BASH_SOURCE[0]}")/../examples/sdk" && pwd)
+env_script=$(ls "$sdk"/environment-setup-*) || exit 1
+unset LD_LIBRARY_PATH
+. "$env_script"
+work=$(mktemp -d)
+rc=0
+for dir in "$src"/*/; do
+    name=$(basename "$dir")
+    if cmake -S "$dir" -B "$work/$name" >"$work/$name.log" 2>&1 &&
+       cmake --build "$work/$name" >>"$work/$name.log" 2>&1 &&
+       file -b "$work/$name/p" | grep -q 'ARM aarch64'; then
+        echo "$name: ok"
+    else
+        echo "$name: FAILED (log: $work/$name.log)"
+        grep -m8 -iE 'error|not found|could not' "$work/$name.log"
+        rc=1
+    fi
+done
+exit $rc

@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.16)
+project(p CXX)
+find_package(Qt6 REQUIRED COMPONENTS Core)
+add_executable(p main.cpp)
+target_link_libraries(p Qt6::Core)

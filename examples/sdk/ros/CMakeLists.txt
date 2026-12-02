@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.16)
+project(p CXX)
+find_package(ament_cmake REQUIRED)
+find_package(rclcpp REQUIRED)
+add_executable(p main.cpp)
+ament_target_dependencies(p rclcpp)
