@@ -8,3 +8,4 @@
 # grants or removes access on the whole fleet. Per-robot keys (ssh-copy-id,
 # boot-partition provisioning) are kept; to remove one of those everywhere,
 # list it in revoked_keys. See docs/access.md.
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIxlVbwGOO5Izfb0hzwKts58SCf9Oq2PzprFYTVfQowp med@team
