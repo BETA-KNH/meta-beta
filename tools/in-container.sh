@@ -29,6 +29,18 @@ for v in BETA_SETUP BB_CMD; do
     [ -n "${!v:-}" ] && env_args+=(-e "$v=${!v}")
 done
 
+# BETA_SSH=1 lets the container reach a robot (devtool deploy-target): forwards
+# the SSH agent (no private key enters the container) and known_hosts.
+ssh_args=()
+if [ "${BETA_SSH:-}" = 1 ]; then
+    [ -S "${SSH_AUTH_SOCK:-}" ] || { echo "BETA_SSH=1 needs a running ssh-agent" >&2; exit 1; }
+    mkdir -p "$YOCTO_ROOT/home/.ssh"
+    chmod 700 "$YOCTO_ROOT/home/.ssh"
+    # OpenSSH takes ~ from the passwd entry, not from $HOME.
+    ssh_args=(--passwd-entry "builder:*:$(id -u):$(id -g)::$YOCTO_ROOT/home:/bin/sh"
+        -v "$SSH_AUTH_SOCK:/run/ssh-agent.sock" -e SSH_AUTH_SOCK=/run/ssh-agent.sock)
+fi
+
 # seccomp=unconfined: bitbake needs user/network namespaces for sandboxed tasks.
 exec podman run "${run_args[@]}" \
     --userns=keep-id --user "$(id -u):$(id -g)" \
@@ -37,7 +49,7 @@ exec podman run "${run_args[@]}" \
     -e YOCTO_ROOT="$YOCTO_ROOT" \
     -e DL_DIR="${DL_DIR:-$YOCTO_ROOT/downloads}" \
     -e SSTATE_DIR="${SSTATE_DIR:-$YOCTO_ROOT/sstate-cache}" \
-    "${env_args[@]}" \
+    "${env_args[@]}" "${ssh_args[@]}" \
     -e PATH="$YOCTO_ROOT/bitbake/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
     -v "$YOCTO_ROOT:$YOCTO_ROOT" \
     -v "$LAYER_DIR:$LAYER_DIR" \

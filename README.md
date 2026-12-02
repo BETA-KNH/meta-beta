@@ -187,3 +187,12 @@ a udev rule installs `*.raucb` bundles found on USB sticks.
 * Recipes now use `${UNPACKDIR}` instead of `${WORKDIR}` for fetched files.
 * `meta-ros` and `meta-webkit` were required by the packagegroups but missing
   from the old README; they are now part of the config.
+
+## Developing against a robot
+
+See [docs/development.md](docs/development.md) (devtool deploy-target, SDK) and
+[docs/boot-health.md](docs/boot-health.md) (what happens after an update).
+
+## Flashing a robot
+
+[docs/flashing.md](docs/flashing.md): CM5 eMMC on the CM5 IO Board (`tools/flash-cm5`).

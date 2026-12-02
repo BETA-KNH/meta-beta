@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Flash beta-image onto a CM5 eMMC through the CM5 IO Board (docs/flashing.md).
+#
+#   tools/flash-cm5 usbboot        build rpiboot (once, no root)
+#   tools/flash-cm5 boot           expose the eMMC as a USB disk (sudo)
+#   tools/flash-cm5 write /dev/sdX write the image to that disk (sudo, destructive)
+#
+# IMAGE=path overrides the image, USBBOOT_DIR the usbboot checkout.
+set -euo pipefail
+
+YOCTO_ROOT=${YOCTO_ROOT:-$HOME/yocto}
+USBBOOT_DIR=${USBBOOT_DIR:-$YOCTO_ROOT/usbboot}
+IMAGE=${IMAGE:-$YOCTO_ROOT/bitbake-builds/beta-os/build/tmp/deploy/images/raspberrypi5/beta-image-raspberrypi5.rootfs.wic.bz2}
+
+die() { echo "flash-cm5: $*" >&2; exit 1; }
+
+usbboot() {
+    [ -d "$USBBOOT_DIR" ] || git clone --recurse-submodules --shallow-submodules --depth=1 \
+        https://github.com/raspberrypi/usbboot "$USBBOOT_DIR"
+    make -C "$USBBOOT_DIR"
+}
+
+case ${1:-} in
+usbboot)
+    usbboot ;;
+boot)
+    [ -x "$USBBOOT_DIR/rpiboot" ] || usbboot
+    echo "Waiting for the CM5 (jumper fitted, USB-C connected)..."
+    cd "$USBBOOT_DIR" && sudo ./rpiboot -d mass-storage-gadget64
+    sleep 5
+    lsblk -o NAME,SIZE,TRAN,MODEL
+    ;;
+write)
+    dev=${2:-}
+    [ -b "$dev" ] || die "usage: flash-cm5 write /dev/sdX"
+    [ -f "$IMAGE" ] || die "image not found: $IMAGE"
+    read -r type tran size < <(lsblk -dnbo TYPE,TRAN,SIZE "$dev")
+    [ "$type" = disk ] || die "$dev is not a whole disk"
+    [ "$tran" = usb ] || die "$dev is not a USB disk (transport: $tran)"
+    [ "$size" -le $((80 * 1000 * 1000 * 1000)) ] || die "$dev is larger than any CM5 eMMC"
+    [ "$size" -ge $((7 * 1000 * 1000 * 1000)) ] || die "$dev is too small for the image"
+    lsblk -nro MOUNTPOINTS "$dev" | grep -q . && die "$dev has mounted partitions; unmount them first"
+    lsblk -o NAME,SIZE,TRAN,MODEL,LABEL "$dev"
+    echo "Image: $IMAGE"
+    read -rp "EVERYTHING on $dev will be erased. Type the device name to continue: " answer
+    [ "$answer" = "$dev" ] || die "aborted"
+    bzcat "$IMAGE" | sudo dd of="$dev" bs=4M iflag=fullblock conv=fsync status=progress
+    sudo sync
+    echo "Done. Remove the jumper, unplug USB-C, then power the board."
+    ;;
+*)
+    sed -n '2,9s/^# \{0,1\}//p' "$0"; exit 1 ;;
+esac
