@@ -221,8 +221,8 @@ zbudować dla ARM.
 * CAD i URDF Beta 2 i Bety (w przygotowaniu); do tego czasu liczba i układ
   stawów, jeśli są znane.
 * Modele serw w Beta 2.
-* Beta: modele serw PWM i czym są sterowane (np. płytka PCA9685 po I2C, inna
-  płytka albo piny Pi).
+* Modele serw PWM w Becie i sposób ich wysterowania: na razie abstrahujemy
+  (Twoja decyzja); to szczegół przyszłego sterownika.
 
 ## Zostawione wykonawcy
 
