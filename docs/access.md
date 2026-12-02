@@ -1,5 +1,19 @@
 # Access to a robot: SSH keys, hotspot password, RAUC keys
 
+## Hotspot password (router style)
+
+Every robot starts with the factory hotspot password `beta-robot` (`default_psk`
+in `/etc/beta-netd.conf`) and an SSID unique to the robot, `beta-robot-XXXX`
+(last 4 characters of the CM5 serial). The panel at `http://10.42.0.1/` warns
+while the factory password is in use; change it under "Hotspot password".
+The hotspot gives the panel only (status, WiFi, signed bundles), never a shell:
+SSH needs a key. Reset a forgotten password with a USB stick or the boot
+partition carrying `beta-provision/hotspot-psk` (see below); it replaces the
+password and the factory default is not restored.
+
+Password precedence: set by the owner (`/data/beta-netd/hotspot-psk`) > legacy
+private image salt > factory default.
+
 Robots are headless and have no Ethernet. You reach one through its own WiFi
 hotspot (`beta-robot-XXXX`, XXXX = last 4 characters of the serial) or through
 a network it has joined, then log in with **SSH keys only**.

@@ -404,5 +404,21 @@ class Http(unittest.TestCase):
         self.assertTrue(self.netd.begin_receive())
 
 
+class HotspotPasswordTests(unittest.TestCase):
+    def test_valid_psk(self):
+        self.assertTrue(bn.valid_psk("beta-robot"))
+        self.assertFalse(bn.valid_psk("short"))
+        self.assertFalse(bn.valid_psk("x" * 64))
+        self.assertFalse(bn.valid_psk("zażółć-gęślą"))
+
+    def test_write_then_read_psk(self):
+        import tempfile, os
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "sub", "hotspot-psk")
+            bn.write_private(path, "new-secret-pw\n")
+            self.assertEqual(bn.read_psk(path), "new-secret-pw")
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+
+
 if __name__ == "__main__":
     unittest.main()

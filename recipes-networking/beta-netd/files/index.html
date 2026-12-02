@@ -52,6 +52,15 @@
 </section>
 
 <section>
+  <h2>Hotspot password</h2>
+  <p class="err" id="defaultwarn" hidden>This robot still uses the factory hotspot password. Change it.</p>
+  <input type="password" id="newpsk" placeholder="New password (8-63 characters)" autocomplete="new-password">
+  <button id="setpsk">Change</button>
+  <p id="pskmsg" class="muted"></p>
+  <p class="muted">Forgot it? Put <code>beta-provision/hotspot-psk</code> on a USB stick and plug it in to reset it.</p>
+</section>
+
+<section>
   <h2>Software update</h2>
   <input type="file" id="bundle" accept=".raucb">
   <button id="upload">Install</button>
@@ -84,6 +93,7 @@ async function refresh() {
     row('Hotspot', esc(s.hotspot.ssid) + (s.hotspot.up ? ` <span class="ok">on (${s.hotspot.clients} clients)</span>` : ' off')) +
     row('Network', s.sta.connected ? `<span class="ok">${esc(s.sta.connection)}</span> ${esc(s.sta.ip || '')}` : '<span class="err">not connected</span>') +
     row('Slot', esc((s.rauc && s.rauc.booted) || '?'));
+  $('defaultwarn').hidden = !s.password_default;
   $('known').textContent = s.known.length ? 'Saved: ' + s.known.join(', ') : 'No saved networks';
   const j = s.job || {};
   $('job').className = j.state === 'error' ? 'err' : j.state === 'ok' ? 'ok' : 'muted';
@@ -92,6 +102,14 @@ async function refresh() {
   $('update').className = u.state === 'error' ? 'err' : u.state === 'ok' ? 'ok' : 'muted';
   $('update').textContent = u.state === 'idle' ? '' : u.message;
 }
+
+$('setpsk').onclick = async () => {
+  const v = $('newpsk').value;
+  const { ok, body } = await api('/api/hotspot-password', { method: 'POST', body: JSON.stringify({ password: v }) });
+  $('pskmsg').className = ok ? 'ok' : 'err';
+  $('pskmsg').textContent = ok ? 'Changed. The hotspot restarts; reconnect with the new password.' : (body.error || 'failed');
+  if (ok) $('newpsk').value = '';
+};
 
 async function scan() {
   $('scan').disabled = true;

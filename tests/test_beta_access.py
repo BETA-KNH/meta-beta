@@ -177,7 +177,7 @@ class NetdPassword(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             n = self.make(d, psk="k7rm-x2qa-9fdh", image_salt="s")
             self.assertEqual((n.ssid, n.password, n.password_source),
-                             ("beta-robot-1234", "k7rm-x2qa-9fdh", "provisioned"))
+                             ("beta-robot-1234", "k7rm-x2qa-9fdh", "owner"))
             self.assertFalse(os.path.exists(os.path.join(d, "data-salt")))
 
     def test_invalid_provisioned_password_falls_back(self):
@@ -186,11 +186,10 @@ class NetdPassword(unittest.TestCase):
             self.assertEqual(n.password, bn.ap_credentials("10000000abcd1234", "s")[1])
             self.assertEqual(n.password_source, "image salt")
 
-    def test_device_salt_without_anything(self):
+    def test_factory_default_without_anything(self):
         with tempfile.TemporaryDirectory() as d:
             n = self.make(d)
-            self.assertEqual(n.password_source, "per-device random salt")
-            self.assertTrue(os.path.exists(os.path.join(d, "data-salt")))
+            self.assertEqual(n.password_source, "default")
 
 
 class HostTool(unittest.TestCase):

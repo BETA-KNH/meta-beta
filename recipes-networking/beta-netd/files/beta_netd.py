@@ -50,7 +50,8 @@ DEFAULTS = {
     "ap_address": "10.42.0.1",
     "ap_band": "bg",              # fallback mode only; empty = let NM choose
     "ssid_prefix": "beta-robot",
-    "psk_file": "/data/beta-netd/hotspot-psk",     # provisioned password (beta-access)
+    "default_psk": "beta-robot",                   # factory password until the owner changes it
+    "psk_file": "/data/beta-netd/hotspot-psk",     # password set by the owner (panel, USB or boot partition)
     "salt_file": "/etc/beta-netd/salt",            # private salt baked into the image
     "data_salt_file": "/data/beta-netd/salt",      # random per-device salt, created on first boot
     "grace_s": "60",
@@ -193,6 +194,29 @@ def origin_allowed(origin, host_header):
     return origin.split("://", 1)[-1].lower() == (host_header or "").strip().lower()
 
 
+def valid_psk(psk):
+    """WPA2 passphrase: 8..63 printable ASCII characters."""
+    return (isinstance(psk, str) and 8 <= len(psk) <= 63
+            and all(32 <= ord(c) <= 126 for c in psk))
+
+
+def write_private(path, text, mode=0o600):
+    """Atomically replace ``path`` (parents created 0700)."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
 def read_psk(path):
     """Provisioned hotspot password (first line), or None if missing/invalid."""
     try:
@@ -292,6 +316,7 @@ class Config:
         self.ap_band = s["ap_band"]
         self.ssid_prefix = s["ssid_prefix"]
         self.psk_file = s["psk_file"]
+        self.default_psk = s["default_psk"]
         self.salt_file = s["salt_file"]
         self.data_salt_file = s["data_salt_file"]
         self.grace_s = s.getfloat("grace_s")
@@ -321,19 +346,24 @@ class Netd:
         self.cfg = cfg
         self.mode = cfg.mode
         self.serial = read_serial()
-        # Password precedence: provisioned (tools/beta-credentials provision),
-        # else derived from the image salt, else from a random per-device salt.
+        # Password precedence: set by the owner (panel / USB / boot partition),
+        # else derived from a private image salt if the builder baked one in,
+        # else the factory default (shown as a warning in the panel).
         psk = read_psk(cfg.psk_file)
         if psk:
-            self.password_source = "provisioned"
+            self.password_source = "owner"
             salt = ""
-        else:
-            self.password_source = ("image salt" if os.path.exists(cfg.salt_file)
-                                    else "per-device random salt")
+        elif os.path.exists(cfg.salt_file):
+            self.password_source = "image salt"
             salt = load_or_create_salt(cfg.salt_file, cfg.data_salt_file)
+        else:
+            self.password_source = "default"
+            salt = ""
         self.ssid, self.password = ap_credentials(self.serial, salt, cfg.ssid_prefix)
         if psk:
             self.password = psk
+        elif self.password_source == "default":
+            self.password = cfg.default_psk
         hostname = socket.gethostname().lower()
         self.hostnames = {"localhost", hostname, hostname + ".local"}
         self.update_lock = threading.Lock()
@@ -598,9 +628,26 @@ class Netd:
                 log.exception("tick failed")
             self.stop.wait(self.cfg.poll_s)
 
+    def set_hotspot_password(self, new):
+        """Persist a new hotspot password and restart the hotspot with it."""
+        if not valid_psk(new):
+            raise ValueError("password must be 8-63 printable ASCII characters")
+        write_private(self.cfg.psk_file, new + "\n")
+        with self.lock:
+            self.password = new
+            self.password_source = "owner"
+        threading.Thread(target=self._restart_ap, daemon=True).start()
+
+    def _restart_ap(self):
+        time.sleep(2)                    # let the HTTP response reach the client
+        if self.ap_is_up():
+            self.tear_down_ap()
+            self.bring_up_ap()
+
     def status(self):
         return {
             "serial": self.serial,
+            "password_default": self.password_source == "default",
             "hotspot": {"ssid": self.ssid, "up": self.ap_is_up(), "mode": self.mode,
                         "clients": self.ap_clients() if self.ap_is_up() else 0},
             "sta": self.sta_info(),
@@ -701,6 +748,10 @@ def make_handler(netd):
                     req = self._json_body()
                     ok, msg = netd.forget(str(req.get("ssid", "")))
                     return self._send(200 if ok else 400, {"ok": ok, "message": msg})
+                if self.path == "/api/hotspot-password":
+                    req = self._json_body()
+                    netd.set_hotspot_password(str(req.get("password", "")))
+                    return self._send(200, {"ok": True})
                 if self.path == "/api/update":
                     return self._upload()
             except (ValueError, json.JSONDecodeError) as exc:
