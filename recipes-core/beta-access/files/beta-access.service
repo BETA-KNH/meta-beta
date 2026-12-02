@@ -1,0 +1,17 @@
+[Unit]
+Description=Beta robot SSH keys and first-access provisioning
+DefaultDependencies=no
+# local-fs.target covers /boot, /data and /home; a missing one is tolerated.
+After=local-fs.target
+# Keys must be current before the first SSH connection and the hotspot
+# password before beta-netd derives its credentials.
+Before=dropbear.socket beta-netd.service shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/beta-access sync
+
+[Install]
+WantedBy=sysinit.target

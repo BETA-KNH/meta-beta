@@ -3,6 +3,11 @@
 # beta-usb-update@<partition>.service. The bundle is looked up as
 # /<*.raucb> or /beta-update/<*.raucb> on the stick; RAUC itself verifies the
 # signature against the installed keyring, so an unsigned bundle is rejected.
+#
+# A stick may also carry beta-provision/hotspot-psk (tools/beta-credentials
+# provision): it replaces the hotspot password and the hotspot is raised, so a
+# robot whose password is unknown can be reached again. SSH keys are not
+# accepted from USB (see docs/access.md).
 set -u
 
 dev="/dev/$1"
@@ -23,6 +28,17 @@ if ! mount -o ro,nodev,nosuid,noexec "$dev" "$mnt" 2>/dev/null; then
 fi
 cleanup() { umount "$mnt" 2>/dev/null; rmdir "$mnt" 2>/dev/null; }
 trap cleanup EXIT
+
+if [ -f "$mnt/beta-provision/hotspot-psk" ]; then
+    if /usr/sbin/beta-access import-usb "$mnt/beta-provision"; then
+        log "hotspot password replaced from $dev, restarting the hotspot"
+        nmcli connection down beta-hotspot >/dev/null 2>&1
+        systemctl try-restart beta-netd.service
+        /usr/sbin/beta-netd hotspot-on >/dev/null
+    else
+        log "invalid beta-provision/hotspot-psk on $dev, ignored"
+    fi
+fi
 
 bundle=$(ls -1 "$mnt"/beta-update/*.raucb "$mnt"/*.raucb 2>/dev/null | sort | tail -n 1)
 if [ -z "$bundle" ]; then

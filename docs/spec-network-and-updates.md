@@ -77,9 +77,10 @@ Behaviour notes:
 * `beta-netd credentials` prints the hotspot SSID/password of a robot (for a
   label); `beta-netd hotspot-on` asks the running daemon to raise the hotspot
   while the robot is on a network.
-* Hotspot password = base32(sha256(`salt:serial`))[:12]. Put a private salt in
-  `recipes-networking/beta-netd/files/ap-salt` (gitignored) for production;
-  without it a public default is used (build prints a warning).
+* Hotspot password: provisioned per robot (`/data/beta-netd/hotspot-psk`,
+  written by `tools/beta-credentials provision`, see [access.md](access.md));
+  otherwise base32(sha256(`salt:serial`))[:12] with the legacy image salt or a
+  random per-device salt.
 * The API is reachable from the hotspot subnet and loopback only
   (`allow_lan = true` to change). Uploaded bundles are only accepted by RAUC if
   signed for the keyring on the device. Uploads are staged in `/home/.beta-update`; the
@@ -96,12 +97,13 @@ Behaviour notes:
 * Anti DNS-rebinding: the `Host` header must be an IP literal or a local name.
 * Anti CSRF: every POST needs the custom header `X-Beta-Request: 1` (forces a
   CORS preflight that is never granted) and a same-origin `Origin` if sent.
-* Hotspot password: HMAC-style derivation from a secret salt. A private salt
-  baked into the image (`files/ap-salt`) allows labels to be derived from the
-  serial; otherwise a random per-device secret is created on first boot in
-  `/data/beta-netd/salt` (0600). There is never a public default. Read the
-  credentials with `beta-netd credentials`. The SSID shows the last 4 serial
-  characters so robots can be told apart.
+* Hotspot password: provisioned per robot from the boot partition or a USB
+  stick (`beta-access`, [access.md](access.md)). Fallbacks: derivation from
+  the legacy image salt (`files/ap-salt`, discouraged: it ships in every image
+  and bundle) or from a random per-device secret in `/data/beta-netd/salt`.
+  There is never a public default. `beta-netd credentials` shows the password
+  and its source. The SSID shows the last 4 serial characters so robots can be
+  told apart. SSH is key-only, so the hotspot password never grants a shell.
 * Uploads: one update at a time (claimed under a lock before any byte is
   written), unique 0600 temp file, size checked against free space, socket
   timeouts, `Content-Length` validated. RAUC verifies the bundle signature.

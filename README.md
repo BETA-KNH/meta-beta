@@ -100,16 +100,30 @@ BB_CMD=bitbake-config-build tools/bb list-fragments
 BB_CMD=bitbake-config-build tools/bb enable-fragment core/yocto/root-login-with-empty-password
 ```
 
-(For a passwordless root login during development; `beta-image` otherwise sets
-a root password hash via `extrausers`.)
+(For a passwordless root login on the serial console during development. SSH
+is always key-only; see [docs/access.md](docs/access.md).)
 
 ## Tests
 
 Pure-Python logic of the network daemon is unit tested without a build:
 
 ```sh
-python3 -m unittest discover -s tests
+python3 -I -m unittest discover -s tests
 ```
+
+## Access to a robot
+
+Root logs in over SSH with keys only; there is no root password. Team keys
+are baked in from `recipes-core/beta-access/files/authorized_keys` and rotated
+by updates. A new robot is provisioned by writing its hotspot password and
+your key to the boot partition after flashing:
+
+```sh
+tools/beta-credentials provision /run/media/$USER/boot --key ~/.ssh/id_ed25519.pub
+```
+
+Details, lost passwords, key rotation and the RAUC key setup:
+[docs/access.md](docs/access.md).
 
 ## Network provisioning and offline updates
 
@@ -120,22 +134,18 @@ a udev rule installs `*.raucb` bundles found on USB sticks.
 
 ## Files not tracked in git
 
-* **RAUC signing keys** in `files/rauc-keys/` (`*.pem` is gitignored).
-  `update-bundle` needs `development-1.key.pem` and `development-1.cert.pem`.
-  Devices only accept bundles whose signing certificate chains to the CA
-  tracked in `recipes-core/rauc/files/ca.cert.pem`, so you need the key pair
-  that belongs to that CA. A freshly generated self-signed pair will **not**
-  verify on devices.
+* **RAUC signing key** in `files/rauc-keys/` (`*.pem` is gitignored).
+  `update-bundle` needs `signing.key.pem` and `signing.cert.pem` (or set
+  `RAUC_KEY_FILE`/`RAUC_CERT_FILE`). Devices only accept bundles whose signing
+  certificate chains to a CA in `recipes-core/rauc/files/ca.cert.pem`. Create
+  the CAs and the signing key with `tools/rauc-keys` (see
+  [docs/access.md](docs/access.md#rauc-keys)). The example keys shipped in
+  meta-rauc-community are public: never use them for real devices.
 
-  If the original key is lost, create a new CA + signing pair (for example
-  with the `openssl-ca` helper from RAUC), replace `ca.cert.pem`, and reflash
-  devices once so they trust the new CA. The example keys shipped in
-  meta-rauc-community are public: use them only for throw-away test bundles,
-  never for devices you care about.
-
-* **Hotspot salt** `recipes-networking/beta-netd/files/ap-salt` (gitignored):
-  private secret mixed into the per-device hotspot password. Without it a
-  public default is used.
+* **Hotspot salt** `recipes-networking/beta-netd/files/ap-salt` (gitignored,
+  legacy, not recommended): image-wide secret from which every robot's hotspot
+  password is derived. It ships in every image, bundle and package, so one
+  leak exposes all hotspots. Provision per-robot passwords instead.
 
 * **WiFi profiles** in `recipes-core/networking/files/*.nmconnection`
   (gitignored, contain passwords). Every profile found there is installed into

@@ -1,0 +1,4 @@
+# beta-os: root may log in over SSH with keys only. -s disables password
+# (and PAM password) logins; there is no root password anyway. Keys are
+# managed by beta-access, see docs/access.md.
+DROPBEAR_EXTRA_ARGS="-s"

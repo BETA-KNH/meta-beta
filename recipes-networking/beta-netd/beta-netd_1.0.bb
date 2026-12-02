@@ -6,10 +6,11 @@ docs/spec-network-and-updates.md."
 LICENSE = "MIT"
 LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda2f7b4f302"
 
-# files/ap-salt is gitignored: an optional private, per-product secret baked into
-# the image so hotspot passwords can be derived (e.g. for labels) from the serial.
-# Without it every robot generates its own random secret on first boot (kept in
-# /data); read it with "beta-netd credentials".
+# Hotspot password: normally provisioned per robot (tools/beta-credentials
+# provision -> /data/beta-netd/hotspot-psk, see docs/access.md). Otherwise it is
+# derived from the serial and a salt: files/ap-salt (gitignored, legacy, NOT
+# recommended: it ends up in every image, bundle and package feed and unlocks
+# every robot's hotspot) or a random per-device secret created on first boot.
 BETA_NETD_FILES := "${THISDIR}/files"
 
 SRC_URI = " \
@@ -77,6 +78,7 @@ RDEPENDS:${PN} = " \
     iproute2 \
     wireless-regdb-static \
     rauc \
+    beta-access \
     util-linux-flock \
     util-linux-mount \
 "

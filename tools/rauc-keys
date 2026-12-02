@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Create and rotate the RAUC signing PKI. Writes ONLY to the directory given;
+# keep it outside the repository (password manager / encrypted USB stick).
+#
+#   tools/rauc-keys init DIR       two offline root CAs (primary + backup),
+#                                  one signing key/cert issued by the primary,
+#                                  DIR/keyring.pem = both CA certs
+#   tools/rauc-keys sign DIR NAME  new signing key/cert NAME issued by the
+#                                  primary CA (rotation; devices need no change)
+#   tools/rauc-keys sign-backup DIR NAME
+#                                  same, issued by the backup CA (use when the
+#                                  primary CA key is lost or compromised)
+#
+# Devices trust every CA in keyring.pem (copy it to
+# recipes-core/rauc/files/ca.cert.pem). Shipping both CAs means losing one CA
+# key no longer forces a reflash. CA keys are encrypted with a passphrase
+# (prompted, or RAUC_CA_PASS for scripting); signing keys are not, because
+# bitbake must use them non-interactively.
+#
+# Validity is 1970..9999 as in RAUC's own example PKI: robots often boot
+# without network time and RAUC checks certificates against the system clock.
+# Rotation is done by changing the keyring through an update, not by expiry.
+# Needs OpenSSL >= 3.4 (available in the build container: tools/in-container.sh).
+set -euo pipefail
+
+ORG=${RAUC_ORG:-BETA-KNH}
+NOT_BEFORE=19700101000000Z
+NOT_AFTER=99991231235959Z
+
+die() { echo "rauc-keys: $*" >&2; exit 1; }
+
+new_ca() {   # dir name
+    local d=$1 n=$2 pa=()
+    [ -e "$d/$n.key.pem" ] && die "$d/$n.key.pem exists, refusing to overwrite"
+    if [ -n "${RAUC_CA_PASS:-}" ]; then pa=(-pass env:RAUC_CA_PASS); fi
+    echo "== $n: choose a passphrase for this CA key" >&2
+    openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -aes-256-cbc \
+        "${pa[@]}" -out "$d/$n.key.pem"
+    if [ -n "${RAUC_CA_PASS:-}" ]; then pa=(-passin env:RAUC_CA_PASS); fi
+    openssl req -x509 -new -key "$d/$n.key.pem" "${pa[@]}" -sha256 \
+        -subj "/O=$ORG/CN=$ORG RAUC $n" \
+        -not_before "$NOT_BEFORE" -not_after "$NOT_AFTER" \
+        -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
+        -addext "keyUsage=critical,keyCertSign,cRLSign" \
+        -addext "subjectKeyIdentifier=hash" \
+        -out "$d/$n.cert.pem"
+}
+
+new_signing() {   # dir ca name
+    local d=$1 ca=$2 n=$3 pa=()
+    [ -f "$d/$ca.key.pem" ] || die "$d/$ca.key.pem missing"
+    [ -e "$d/$n.key.pem" ] && die "$d/$n.key.pem exists, refusing to overwrite"
+    if [ -n "${RAUC_CA_PASS:-}" ]; then pa=(-passin env:RAUC_CA_PASS); fi
+    openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$d/$n.key.pem"
+    openssl req -new -key "$d/$n.key.pem" -subj "/O=$ORG/CN=$ORG RAUC $n" -out "$d/$n.csr"
+    openssl x509 -req -in "$d/$n.csr" -CA "$d/$ca.cert.pem" -CAkey "$d/$ca.key.pem" \
+        "${pa[@]}" -sha256 -set_serial "0x$(openssl rand -hex 16)" \
+        -not_before "$NOT_BEFORE" -not_after "$NOT_AFTER" \
+        -extfile <(printf '%s\n' \
+            "basicConstraints=critical,CA:FALSE" \
+            "keyUsage=critical,digitalSignature" \
+            "extendedKeyUsage=codeSigning" \
+            "subjectKeyIdentifier=hash" \
+            "authorityKeyIdentifier=keyid") \
+        -out "$d/$n.cert.pem"
+    rm -f "$d/$n.csr"
+    openssl verify -CAfile "$d/$ca.cert.pem" "$d/$n.cert.pem" >/dev/null
+    echo "signing key: $d/$n.key.pem  cert: $d/$n.cert.pem (issued by $ca)" >&2
+}
+
+[ $# -ge 2 ] || { sed -n '2,24p' "$0"; exit 2; }
+cmd=$1 dir=$2
+umask 077
+case "$cmd" in
+    init)
+        mkdir -p "$dir"
+        new_ca "$dir" ca-primary
+        new_ca "$dir" ca-backup
+        cat "$dir/ca-primary.cert.pem" "$dir/ca-backup.cert.pem" > "$dir/keyring.pem"
+        chmod 644 "$dir/keyring.pem" "$dir"/ca-*.cert.pem
+        new_signing "$dir" ca-primary signing
+        cat >&2 <<EOF
+
+Next steps (docs/access.md, "RAUC keys"):
+  cp $dir/keyring.pem recipes-core/rauc/files/ca.cert.pem      # commit this
+  cp $dir/signing.key.pem $dir/signing.cert.pem files/rauc-keys/  # never commit
+  Store ca-primary.key.pem and ca-backup.key.pem OFFLINE in two different
+  places together with their passphrases, then delete them from this machine.
+EOF
+        ;;
+    sign|sign-backup)
+        [ $# -eq 3 ] || die "usage: $0 $cmd DIR NAME"
+        ca=ca-primary; [ "$cmd" = sign-backup ] && ca=ca-backup
+        new_signing "$dir" "$ca" "$3"
+        ;;
+    *) die "unknown command $cmd (init | sign | sign-backup)" ;;
+esac

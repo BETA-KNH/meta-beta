@@ -50,6 +50,7 @@ DEFAULTS = {
     "ap_address": "10.42.0.1",
     "ap_band": "bg",              # fallback mode only; empty = let NM choose
     "ssid_prefix": "beta-robot",
+    "psk_file": "/data/beta-netd/hotspot-psk",     # provisioned password (beta-access)
     "salt_file": "/etc/beta-netd/salt",            # private salt baked into the image
     "data_salt_file": "/data/beta-netd/salt",      # random per-device salt, created on first boot
     "grace_s": "60",
@@ -192,6 +193,19 @@ def origin_allowed(origin, host_header):
     return origin.split("://", 1)[-1].lower() == (host_header or "").strip().lower()
 
 
+def read_psk(path):
+    """Provisioned hotspot password (first line), or None if missing/invalid."""
+    try:
+        lines = Path(path).read_text().splitlines()
+    except (OSError, UnicodeDecodeError):
+        return None
+    psk = lines[0].rstrip("\r") if lines else ""
+    if 8 <= len(psk) <= 63 and all(32 <= ord(c) <= 126 for c in psk):
+        return psk
+    log.error("%s: not a valid WPA2 password (8-63 printable ASCII), ignored", path)
+    return None
+
+
 def load_or_create_salt(private_path, data_path):
     """Hotspot salt: baked private salt, else a random per-device secret in /data.
 
@@ -277,6 +291,7 @@ class Config:
         self.ap_address = s["ap_address"]
         self.ap_band = s["ap_band"]
         self.ssid_prefix = s["ssid_prefix"]
+        self.psk_file = s["psk_file"]
         self.salt_file = s["salt_file"]
         self.data_salt_file = s["data_salt_file"]
         self.grace_s = s.getfloat("grace_s")
@@ -306,9 +321,19 @@ class Netd:
         self.cfg = cfg
         self.mode = cfg.mode
         self.serial = read_serial()
-        self.ssid, self.password = ap_credentials(
-            self.serial, load_or_create_salt(cfg.salt_file, cfg.data_salt_file),
-            cfg.ssid_prefix)
+        # Password precedence: provisioned (tools/beta-credentials provision),
+        # else derived from the image salt, else from a random per-device salt.
+        psk = read_psk(cfg.psk_file)
+        if psk:
+            self.password_source = "provisioned"
+            salt = ""
+        else:
+            self.password_source = ("image salt" if os.path.exists(cfg.salt_file)
+                                    else "per-device random salt")
+            salt = load_or_create_salt(cfg.salt_file, cfg.data_salt_file)
+        self.ssid, self.password = ap_credentials(self.serial, salt, cfg.ssid_prefix)
+        if psk:
+            self.password = psk
         hostname = socket.gethostname().lower()
         self.hostnames = {"localhost", hostname, hostname + ".local"}
         self.update_lock = threading.Lock()
@@ -758,7 +783,8 @@ def main(argv=None):
 
     if cmd == "credentials":
         netd = Netd(cfg)
-        print(f"ssid:     {netd.ssid}\npassword: {netd.password}\nserial:   {netd.serial}")
+        print(f"ssid:     {netd.ssid}\npassword: {netd.password}\n"
+              f"source:   {netd.password_source}\nserial:   {netd.serial}")
         return 0
     if cmd == "hotspot-on":
         Path(cfg.request_file).parent.mkdir(parents=True, exist_ok=True)

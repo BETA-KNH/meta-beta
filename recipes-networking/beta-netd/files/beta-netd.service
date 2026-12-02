@@ -1,6 +1,6 @@
 [Unit]
 Description=Beta robot network daemon (hotspot, WiFi provisioning, update upload)
-After=NetworkManager.service
+After=NetworkManager.service beta-access.service
 Wants=NetworkManager.service
 
 [Service]

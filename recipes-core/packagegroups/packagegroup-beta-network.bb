@@ -4,5 +4,6 @@ LICENSE = "MIT"
 inherit packagegroup
 
 RDEPENDS:${PN} = "\
+    beta-access \
     beta-netd \
 "

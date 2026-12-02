@@ -1,0 +1,10 @@
+# Team SSH public keys baked into every beta-image (login: root@<robot>).
+#
+# Public keys only, one per line, ideally with a comment naming the person:
+#   ssh-ed25519 AAAAC3Nza... jan.kowalski@knh
+#
+# On every boot these lines replace the managed block in root's
+# authorized_keys, so adding or deleting a line here and shipping an OTA update
+# grants or removes access on the whole fleet. Per-robot keys (ssh-copy-id,
+# boot-partition provisioning) are kept; to remove one of those everywhere,
+# list it in revoked_keys. See docs/access.md.

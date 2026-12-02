@@ -1,9 +1,10 @@
-
 require recipes-core/images/core-image-base.bb
 
-inherit extrausers
-EXTRA_USERS_PARAMS = "usermod -p '\$6\$2QleNSSNKe5VUhuq\$JwllvN6hj6xBOmn5mFyxrEc01boiUP0ow45BVGQChEQ2W8GNXqMJEqczrsWnT9dDRVtHG2gdiPIIHQtMs.9ZQ.' root;"
-
+# No root password: root logs in over SSH with keys only (beta-access,
+# dropbear_%.bbappend, docs/access.md). oe-core leaves root's password field
+# as "*" unless the empty-root-password image feature is enabled. The SHA-512
+# hash that used to be set here is public in git history: treat that password
+# as compromised and never reuse it.
 
 IMAGE_FEATURES += " \
     ssh-server-dropbear \

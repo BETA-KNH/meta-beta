@@ -1,0 +1,3 @@
+# SSH public keys removed from every robot on boot, including keys that were
+# added per device (ssh-copy-id, provisioning). Same format as authorized_keys.
+# Add a key here when a person leaves or a laptop is lost, then ship an update.
