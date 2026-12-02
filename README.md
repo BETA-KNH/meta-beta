@@ -102,7 +102,7 @@ cd ~/yocto && ~/git/meta-beta/tools/in-container.sh bitbake-setup init --non-int
 | meta-wayland | codeberg.org/flk | cage and friends |
 | meta-webkit | github.com/Igalia | WPE WebKit + Cog browser |
 | meta-ros | github.com/ros | ROS 2 Jazzy (`meta-ros-common`, `meta-ros2`, `meta-ros2-jazzy`) |
-| **meta-beta** | this repo | distro, image, packagegroups, recipes |
+| **meta-beta-core, meta-beta-rpi, meta-robot-\*** | this repo | OS, platform and robot layers |
 
 ## Configuration fragments
 
