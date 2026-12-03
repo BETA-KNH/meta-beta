@@ -24,8 +24,9 @@ password and SSH host keys.
 
 * CM5 seated flat on the CM5 IO Board.
 * A jumper (or female-female wire) for header J2.
-* A short, good USB-C cable from the IO board's USB-C port straight to the PC
-  (no hub).
+* A short, good USB-C cable from the IO board's USB-C port to the PC. That port
+  also powers the board. Unplug what is not needed (M.2, USB devices, fan); if
+  the PC port cannot supply enough, put a hub with its own power supply between.
 * A built image: `tools/bb beta-image`.
 
 ## Steps
@@ -33,11 +34,12 @@ password and SSH host keys.
 1. **Once:** `tools/flash-cm5 usbboot` builds Raspberry Pi's `rpiboot`
    (needs `libusb`, `pkgconf`, `base-devel` on Arch).
 2. With the board **unpowered**, fit the jumper on **J2** at the pins labelled
-   `nRPI_BOOT` ("disable eMMC boot").
+   `nRPI_BOOT` ("disable eMMC boot"), not the EEPROM write protect next to it.
 3. Start waiting for the board: `tools/flash-cm5 boot` (asks for sudo).
 4. Connect the USB-C cable between the IO board and the PC. This also powers
    the board. If the PC port cannot supply enough current the board resets or
-   is not detected: use a USB 3 or USB-C port.
+   is not detected: try a rear USB-C or USB 3 port, then a powered hub. A write
+   cut short this way is simply repeated.
 5. `rpiboot` finishes after a few seconds and `lsblk` shows a new USB disk of
    16, 32 or 64 GB. **Check the size and name carefully.**
 6. `tools/flash-cm5 write /dev/sdX` and type the device name to confirm.
@@ -58,7 +60,7 @@ The first boot takes a few minutes (the home partition grows to fill the eMMC).
 
 | Symptom | Check |
 |---|---|
-| `rpiboot` waits forever | jumper on the right pins, fitted before power; other cable/port; no hub; `lsusb` should list a Broadcom device |
+| `rpiboot` waits forever | jumper on the right pins, fitted before power; other cable/port, or a powered hub; `lsusb` should list a Broadcom device |
 | No new disk | wait 10 s, `sudo dmesg -w` while reconnecting |
 | Powered but no hotspot | jumper removed? give the first boot 3 minutes; connect a serial console (below) |
 | Never boots without UART | known CM5 U-Boot autoboot issue, worked around with `CONFIG_BOOTDELAY=-2`; report it if it still happens |
