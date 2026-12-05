@@ -5,7 +5,7 @@ Targets the Raspberry Pi 5 / Compute Module 5 with a dual A/B
 [RAUC](https://rauc.io) OTA layout.
 
 * Yocto Project **6.0 "wrynose"** (LTS, supported until April 2030)
-* Distro: `beta-os` (systemd, Wayland, RAUC, ROS 2 Jazzy)
+* Distro: `beta-os` (systemd, Wayland, RAUC, ROS 2 Lyrical)
 * Machine: `raspberrypi5` (ships the CM5 device trees)
 * Image: `beta-image`, OTA bundle: `update-bundle`
 
@@ -101,7 +101,7 @@ cd ~/yocto && ~/git/meta-beta/tools/in-container.sh bitbake-setup init --non-int
 | meta-qt6 | code.qt.io (`6.11`) | Qt 6 |
 | meta-wayland | codeberg.org/flk | cage and friends |
 | meta-webkit | github.com/Igalia | WPE WebKit + Cog browser |
-| meta-ros | github.com/ros | ROS 2 Jazzy (`meta-ros-common`, `meta-ros2`, `meta-ros2-jazzy`) |
+| meta-ros | github.com/ros | ROS 2 Lyrical (`meta-ros-common`, `meta-ros2`, `meta-ros2-lyrical`) |
 | **meta-beta-core, meta-beta-rpi, meta-robot-\*** | this repo | OS, platform and robot layers |
 
 ## Configuration fragments

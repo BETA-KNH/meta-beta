@@ -102,7 +102,7 @@
                     "meta-webkit",
                     "meta-ros/meta-ros-common",
                     "meta-ros/meta-ros2",
-                    "meta-ros/meta-ros2-jazzy"
+                    "meta-ros/meta-ros2-lyrical"
                 ],
                 "bb-layers-file-relative": [
                     "meta-beta-core",
@@ -139,7 +139,7 @@
                     "meta-webkit",
                     "meta-ros/meta-ros-common",
                     "meta-ros/meta-ros2",
-                    "meta-ros/meta-ros2-jazzy"
+                    "meta-ros/meta-ros2-lyrical"
                 ],
                 "bb-layers-file-relative": [
                     "meta-beta-core",
